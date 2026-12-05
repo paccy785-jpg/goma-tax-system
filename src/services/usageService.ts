@@ -7,6 +7,7 @@ import {
   setDoc,
   Unsubscribe,
 } from 'firebase/firestore';
+import { readShared } from './liveQuery';
 import { db } from '../firebase/config';
 import { UsageEntry, UserRole } from '../types';
 import { logAuditEvent } from './dbService';
@@ -32,7 +33,7 @@ export function isUsageIdValid(id: string): boolean {
 }
 
 export async function getUsages(): Promise<UsageEntry[]> {
-  const snapshot = await getDocs(collection(db, USAGES_COLLECTION));
+  const snapshot = await readShared(USAGES_COLLECTION, () => collection(db, USAGES_COLLECTION));
   return snapshot.docs
     .map((d) => ({ id: d.id, ...(d.data() as Omit<UsageEntry, 'id'>) }))
     .sort(byUsageCode);
@@ -77,7 +78,7 @@ export async function saveUsage(
     throw new Error('Designation is required.');
   }
 
-  const existing = await getDocs(collection(db, USAGES_COLLECTION));
+  const existing = await readShared(USAGES_COLLECTION, () => collection(db, USAGES_COLLECTION));
   const isEdit = existing.docs.some((d) => d.id === id);
   const previous = isEdit
     ? (existing.docs.find((d) => d.id === id)!.data() as Omit<UsageEntry, 'id'>)

@@ -21,6 +21,7 @@ import { PayrollView } from './components/PayrollView';
 import { ExpensesView } from './components/ExpensesView';
 import { ReceptionView } from './components/ReceptionView';
 import { AnnouncementBoardView } from './components/AnnouncementBoardView';
+import { FieldAgentsView } from './components/FieldAgentsView';
 import { CashReconciliationView } from './components/CashReconciliationView';
 import { ReportsView } from './components/ReportsView';
 import { AuditLogView } from './components/AuditLogView';
@@ -221,6 +222,7 @@ function MainPortal({ portal, onSwitchPortal }: MainPortalProps) {
         <TopBar
           currentView={effectiveView}
           onOpenMobileSidebar={() => setIsMobileOpen(true)}
+          onNavigate={(view) => setCurrentView(view)}
         />
 
         {/* Offline notification banner */}
@@ -288,6 +290,8 @@ function MainPortal({ portal, onSwitchPortal }: MainPortalProps) {
             {effectiveView === 'announcements' && (
               <AnnouncementBoardView userRole={userRole} />
             )}
+
+            {effectiveView === 'field-agents' && <FieldAgentsView userRole={userRole} />}
 
             {effectiveView === 'cash-reconciliation' && (
               <CashReconciliationView 

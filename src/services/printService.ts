@@ -9,7 +9,7 @@ import { printDb } from '../firebase/config';
  * T6 picks it up and prints it on the T6's built-in receipt printer.
  *
  * - printStations/{stationId} — each T6 running the app registers itself and
- *   refreshes `lastSeenAt` every 30 seconds, so the web app knows it is online.
+ *   refreshes `lastSeenAt` every 5 minutes, so the web app knows it is online.
  * - printJobs/{jobId} — one per print: the receipt as lines of text, which the
  *   T6 lays out for its paper width. Status: pending → printing → printed
  *   (or failed, with the reason). A job is never deleted.
@@ -21,7 +21,8 @@ export const PRINT_STATIONS = 'printStations';
 export const PRINT_JOBS = 'printJobs';
 
 /** A station is shown online when it reported in during this window. */
-export const STATION_ONLINE_MS = 90_000;
+/** Two missed heartbeats (5 min apart) and a margin before a T6 counts as offline. */
+export const STATION_ONLINE_MS = 11 * 60_000;
 
 /** One line of a receipt, as the T6 prints it. */
 export type ReceiptLine =
@@ -37,7 +38,12 @@ export type ReceiptLine =
    * The DF seal of the Département des Finances, centred — drawn by the T6
    * Print Station app (version 1.1.0 or later; older versions leave a blank line).
    */
-  | { k: 'seal' };
+  | { k: 'seal' }
+  /**
+   * A QR code of `text` (the receipt's public link), centred — drawn by the T6
+   * Print Station app 1.4.0 or later; older versions print the link as text.
+   */
+  | { k: 'qr'; text: string };
 
 export type PrintJobStatus = 'pending' | 'printing' | 'printed' | 'failed';
 

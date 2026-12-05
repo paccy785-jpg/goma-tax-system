@@ -300,6 +300,18 @@ const PATTERNS: [RegExp, (...m: string[]) => string][] = [
       `Tenant removed — ${ten} removed from parcel ${parcel} (${place})${bail ? `, landlord ${bail}` : ''}${d ? `, left on ${d}` : ''}${why ? `. Reason: ${why}` : ''}. The lease stays in the register as a declaration record.`],
 
   // ---- short labels carrying a value
+  // Table sort buttons: "Sort by <column>" — the column name is the French label.
+  [/^Sort by (.+)$/, (_, c) => `Sort by ${t(c)}`],
+  [/^Salaires du mois de (\S+) (\d{4})$/, (_, m, y) => `Salaries for ${t(m)} ${y}`],
+  [/^(\d+) catégories? salariales?$/, (_, c) => `${c} salary ${pl(c, 'category', 'categories')}`],
+  [/^(\d+) sans montant$/, (_, c) => `${c} without an amount`],
+  [/^Une déclaration IBP-PE existe déjà pour ce contribuable pour l’année (\d{4})\.$/, (_, y) => `An IBP-PE declaration already exists for this taxpayer for the year ${y}.`],
+  [/^Une déclaration IBP existe déjà pour ce contribuable pour l’année (\d{4})\.$/, (_, y) => `An IBP declaration already exists for this taxpayer for the year ${y}.`],
+  [/^Une déclaration de TVA existe déjà pour ce contribuable pour la période (\d{2})\/(\d{4})\.$/, (_, m, y) => `A VAT declaration already exists for this taxpayer for the period ${m}/${y}.`],
+  // A month and its year, as the TVA declarations and payments show them.
+  [/^(Janvier|Février|Mars|Avril|Mai|Juin|Juillet|Août|Septembre|Octobre|Novembre|Décembre) (\d{4})$/, (_, m, y) => `${t(m)} ${y}`],
+  [/^Année (\d{4})$/, (_, y) => `Year ${y}`],
+  [/^Déclaration du (\d{2}\/\d{2}\/\d{4})$/, (_, d) => `Declaration of ${d}`],
   [/^(?:[A-Z]{2,6} )?Parcelle [^,]+(?:, (?:[A-Z]{2,6} )?Parcelle [^,]+)*$/, (m) => m.replace(/Parcelle/g, 'Parcel')],
   [/^(Bailleur|Locataire) · Pour : (.+)$/, (_, w, x) => `${w === 'Bailleur' ? 'Landlord' : 'Tenant'} · For: ${x}`],
   [/^N° (.+)$/, (_, x) => `No. ${x}`],

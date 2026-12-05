@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { 
   Menu, 
   Search, 
-  Bell, 
   CheckCircle2, 
   AlertTriangle, 
   UserCheck, 
@@ -14,7 +13,8 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { NavigationItem, UserRole } from '../types';
 import { BRAND } from '../branding';
-import { DateTime3DClock } from './DateTime3DClock';
+import { SkyClock } from './SkyClock';
+import { NotificationsMenu } from './NotificationsMenu';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface TopBarProps {
@@ -22,11 +22,17 @@ interface TopBarProps {
   onOpenMobileSidebar: () => void;
   /** Portal name at the start of the breadcrumb. Defaults to the DPRNK brand. */
   brandName?: string;
+  /**
+   * Navigates to a view. Used by the bell menu to open the Notifications tab;
+   * a portal without that tab omits it and the menu only previews the feed.
+   */
+  onNavigate?: (view: NavigationItem) => void;
 }
 
 const VIEW_LABELS: Record<NavigationItem, string> = {
   dashboard: 'Dashboard',
   announcements: 'Announcement Board',
+  'field-agents': 'Field Agents',
   reception: 'Reception',
   businesses: 'Registration',
   taxpayers: 'Registration',
@@ -52,7 +58,7 @@ const VIEW_LABELS: Record<NavigationItem, string> = {
   users: 'Users',
 };
 
-export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar, brandName = BRAND.shortName }) => {
+export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar, brandName = BRAND.shortName, onNavigate }) => {
   const { userRole, baseRole, switchRoleQuick, isOfflineMode, setOfflineSimulated } = useAuth();
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const { lang, setLang } = useLanguage();
@@ -71,15 +77,8 @@ export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar
   const viewName = VIEW_LABELS[currentView] || 'Overview';
 
   return (
-    <header className="sticky top-0 z-30 h-[78px] bg-surface border-b border-line shadow-2xs transition-premium">
-      {/*
-        Three parts in one row: breadcrumb | clock | status & actions. The two
-        sides share the free space equally, so the clock sits in the middle
-        whenever there is room; when the right-hand group needs more (longer
-        French labels), it takes it and the clock moves aside — the two can
-        never overlap.
-      */}
-      <div className="h-full px-4 sm:px-8 max-w-[1600px] mx-auto flex items-center gap-4">
+    <header className="@container sticky top-0 z-30 h-[78px] bg-surface border-b border-line shadow-2xs transition-premium">
+      <div className="h-full px-4 @min-[64rem]:px-8 max-w-[1600px] mx-auto flex md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
 
         {/* Left: Mobile Toggle & Breadcrumb */}
         <div className="flex-1 basis-0 flex items-center gap-3 min-w-0">
@@ -101,11 +100,11 @@ export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar
           </nav>
         </div>
 
-        {/* Center: Live 3D Time & Date */}
-        <DateTime3DClock />
+        {/* Center: Live sky clock (time, date, sun & moon over Goma) */}
+        <SkyClock monogram={brandName === BRAND.shortName ? BRAND.monogram : brandName} />
 
         {/* Right: Sync Status, Search, Notifications, Role Switcher */}
-        <div className="flex-1 basis-0 flex items-center justify-end gap-2.5 sm:gap-3 min-w-max">
+        <div className="flex-1 basis-0 flex items-center justify-end gap-2.5 md:gap-1 @min-[70rem]:gap-3 md:justify-self-end min-w-max">
           
           {/* Systems Status Indicator */}
           {!isOfflineMode ? (
@@ -116,8 +115,8 @@ export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-sage/15 text-sage border border-sage/30 hover:bg-sage/20 transition-premium cursor-pointer"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-sage animate-pulse shrink-0" />
-              <span className="hidden xl:inline font-sans whitespace-nowrap">All systems synced</span>
-              <span className="xl:hidden font-sans whitespace-nowrap">Synced</span>
+              <span className="hidden @min-[84rem]:inline font-sans whitespace-nowrap">All systems synced</span>
+              <span className="font-sans whitespace-nowrap md:@max-[70rem]:sr-only @min-[84rem]:hidden">Synced</span>
             </button>
           ) : (
             <button
@@ -127,7 +126,7 @@ export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-warn/15 text-warn border border-warn/30 hover:bg-warn/25 transition-premium cursor-pointer"
             >
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span className="font-sans">
+              <span className="font-sans md:@max-[70rem]:sr-only">
                 Offline mode
               </span>
             </button>
@@ -166,16 +165,8 @@ export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar
             <Search className="w-4 h-4" />
           </button>
 
-          {/* Notification Icon Button */}
-          <button
-            type="button"
-            title="Notifications"
-            aria-label="Notifications"
-            className="w-9 h-9 rounded-[10px] bg-surface2 hover:bg-line text-muted hover:text-ink flex items-center justify-center transition-premium cursor-pointer relative"
-          >
-            <Bell className="w-4 h-4" />
-            <span className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-accent" />
-          </button>
+          {/* Notification Icon Button — opens the live feed */}
+          <NotificationsMenu onNavigate={onNavigate} />
 
           {/* Role Switcher Dropdown — Administrators only */}
           {canSwitchRole ? (
@@ -187,7 +178,7 @@ export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar
               title="Switch role for review"
             >
               <UserCheck className="w-3.5 h-3.5 text-accent shrink-0" />
-              <span className="font-bold text-ink hidden md:inline">{userRole}</span>
+              <span className="font-bold text-ink hidden @min-[70rem]:inline">{userRole}</span>
               <ChevronDown className="w-3 h-3 text-muted" />
             </button>
 
@@ -239,7 +230,7 @@ export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar
               title={`Signed in as ${userRole}`}
             >
               <UserCheck className="w-3.5 h-3.5 text-accent shrink-0" />
-              <span className="font-bold text-ink hidden md:inline">{userRole}</span>
+              <span className="font-bold text-ink hidden @min-[70rem]:inline">{userRole}</span>
             </div>
           )}
 

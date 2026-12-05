@@ -10,6 +10,7 @@ import {
   Unsubscribe,
   where,
 } from 'firebase/firestore';
+import { listenCollection, docsByIdDesc } from './liveQuery';
 import { db } from '../firebase/config';
 import { PropertyParcel, UserRole } from '../types';
 import { logAuditEvent } from './dbService';
@@ -43,8 +44,14 @@ export function subscribeToParcels(
     orderBy(documentId(), 'desc'),
     ...(limitCount === null ? [] : [limit(limitCount)])
   );
-  return onSnapshot(
-    q,
+  return listenCollection(
+    {
+      key: PROPERTY_PARCELS_COLLECTION,
+      shared: limitCount === null,
+      sharedQuery: () => collection(db, PROPERTY_PARCELS_COLLECTION),
+      directQuery: () => q,
+      order: docsByIdDesc,
+    },
     (snapshot) => {
       // Pin the document id onto the record: a legacy declaration may have been
       // written without an `id` field, and an amendment must still target it.

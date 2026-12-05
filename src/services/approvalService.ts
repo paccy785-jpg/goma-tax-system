@@ -12,6 +12,7 @@ import {
   onSnapshot,
   type Unsubscribe
 } from 'firebase/firestore';
+import { listenShared, readShared } from './liveQuery';
 import { db, handleFirestoreError, isPermissionDeniedError, OperationType } from '../firebase/config';
 import { emitGlobalToast } from '../contexts/ToastContext';
 import {
@@ -80,12 +81,32 @@ export async function getApprovalRequests(
   statusFilter?: ApprovalRequestStatus | 'ALL'
 ): Promise<ApprovalRequest[]> {
   try {
-    const snap = await getDocs(collection(db, APPROVALS_COLLECTION));
+    const snap = await readShared(APPROVALS_COLLECTION, () => collection(db, APPROVALS_COLLECTION));
     return filterAndSortRequests(snap.docs.map((d) => d.data() as ApprovalRequest), statusFilter);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, APPROVALS_COLLECTION);
     return [];
   }
+}
+
+/**
+ * Live number of approval requests still pending, for the dashboard. One
+ * shared listener: only changed requests are read, instead of the whole
+ * collection every time a receipt is issued.
+ */
+export function subscribeToPendingApprovalCount(onCount: (count: number) => void): Unsubscribe {
+  return listenShared(
+    APPROVALS_COLLECTION,
+    () => collection(db, APPROVALS_COLLECTION),
+    (snap) =>
+      onCount(
+        snap.docs.filter((d) => normalizeApprovalStatus((d.data() as ApprovalRequest).status) === 'Pending').length
+      ),
+    (err) => {
+      console.warn('[Approvals] Pending count unavailable:', err);
+      onCount(0);
+    }
+  );
 }
 
 /**

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Plus, ScrollText, Search, SearchX, Stamp, X } from 'lucide-react';
+import { Clock, Plus, ScrollText, Search, SearchX, Stamp, X } from 'lucide-react';
 import { AddressRegistry, Business, UserRole } from '../types';
 import { subscribeToAddressRegistry } from '../services/addressService';
 import { subscribeToBusinesses } from '../services/dbService';
@@ -9,7 +9,7 @@ import {
   normalizeNumero,
   subscribeToNotesPerception,
 } from '../services/notePerceptionService';
-import { Button, EmptyState, PageHeader, Panel } from './ui';
+import { Button, EmptyState, MetricStrip, Panel } from './ui';
 import { NotePerceptionModal } from './notePerception/NotePerceptionModal';
 import { TaxateurSectionTable } from './notePerception/NpSectionTables';
 import { OrdonnateurTable } from './notePerception/OrdonnateurTable';
@@ -134,32 +134,13 @@ export const NotePerceptionView: React.FC<{ userRole: UserRole }> = ({ userRole 
     [notes]
   );
 
-  return (
-    <div className="space-y-8 font-sans">
-      <PageHeader
-        title="Note de Perception"
-        actions={
-          // Taxateur: add a note (and the demo data). Ordonnateur: record an ordonnance.
-          subTab === 'ordonnateur' ? (
-            canAdd ? (
-              <Button variant="primary" size="md" icon={<Stamp className="w-4 h-4" />} onClick={() => setOrdOpen(true)}>
-                Enregistrer l'ordonnance
-              </Button>
-            ) : undefined
-          ) : subTab === 'taxateur' ? (
-            <div className="flex items-center gap-2">
-              {canAdd && (
-                <Button variant="primary" size="md" icon={<Plus className="w-4 h-4" />} onClick={() => setOpen(true)}>
-                  Ajouter une note de perception
-                </Button>
-              )}
-            </div>
-          ) : undefined
-        }
-      />
-
-      {/* Search every registered note de perception. */}
-      <div className="relative">
+  // Search every registered note de perception — shown right below the KPI
+  // cards of either subtab, above its table. The subtab's button — "Ajouter une
+  // note de perception" (Taxateur), "Enregistrer l'ordonnance" (Ordonnateur) —
+  // sits at the end of the same line.
+  const searchField = (action?: React.ReactNode) => (
+    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+      <div className="relative flex-1 min-w-0">
         <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
         <input
           id="np-search"
@@ -190,17 +171,75 @@ export const NotePerceptionView: React.FC<{ userRole: UserRole }> = ({ userRole 
           </button>
         )}
       </div>
+      {action && <div className="shrink-0 flex justify-end">{action}</div>}
+    </div>
+  );
+
+  return (
+    <div className="space-y-8 font-sans">
 
       <NpSubTabs active={subTab} onChange={setSubTab} />
 
       {subTab === 'ordonnateur' ? (
-        // The search above filters this list too.
+        <>
+        {/* What the ordonnateur has filled, and what still waits for him (every registered note). */}
+        <MetricStrip
+          columns={2}
+          className="!mt-0"
+          items={[
+            {
+              label: 'Notes de perception remplies',
+              value: loading ? '…' : notes.filter((n) => !!n.ordonnateur).length.toLocaleString('fr-FR'),
+              trendType: 'sage',
+              subline: "Remplies par l'ordonnateur",
+              icon: <Stamp className="w-4 h-4 text-accent" />,
+            },
+            {
+              label: 'Notes de perception en attente',
+              value: loading ? '…' : notes.filter((n) => !n.ordonnateur).length.toLocaleString('fr-FR'),
+              trendType: 'warn',
+              subline: "À remplir par l'ordonnateur",
+              icon: <Clock className="w-4 h-4 text-accent" />,
+            },
+          ]}
+        />
+        {searchField(
+          canAdd ? (
+            <Button variant="primary" size="md" icon={<Stamp className="w-4 h-4" />} onClick={() => setOrdOpen(true)}>
+              Enregistrer l'ordonnance
+            </Button>
+          ) : undefined
+        )}
+        {/* The search above filters this list too. */}
         <OrdonnateurTable
           notes={found}
           loading={loading}
           onAdd={canAdd ? () => setOrdOpen(true) : undefined}
         />
+        </>
       ) : (
+      <>
+      {/* How many notes the service taxateur has filled (every registered note). */}
+      <MetricStrip
+        columns={1}
+        className="!mt-0"
+        items={[
+          {
+            label: 'Notes de perception remplies',
+            value: loading ? '…' : notes.filter((n) => !!n.taxateur).length.toLocaleString('fr-FR'),
+            trendType: 'muted',
+            subline: 'Remplies par le service taxateur',
+            icon: <ScrollText className="w-4 h-4 text-accent" />,
+          },
+        ]}
+      />
+      {searchField(
+        canAdd ? (
+          <Button variant="primary" size="md" icon={<Plus className="w-4 h-4" />} onClick={() => setOpen(true)}>
+            Ajouter une note de perception
+          </Button>
+        ) : undefined
+      )}
       <Panel
         title="Notes de perception"
         subtitle={
@@ -242,6 +281,7 @@ export const NotePerceptionView: React.FC<{ userRole: UserRole }> = ({ userRole 
           }
         />
       </Panel>
+      </>
       )}
 
       {!canAdd && (

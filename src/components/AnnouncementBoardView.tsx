@@ -272,6 +272,7 @@ export const AnnouncementBoardView: React.FC<AnnouncementBoardViewProps> = ({ us
         eyebrow="INTERNAL COMMS • DEPARTMENTS"
         title="Announcement Board"
         description="Address posts to All staff, HR, or Finance. Raise issues, share memos, and reply on each thread so every department stays in the loop."
+        descriptionInline
         actions={
           boardTab === 'posts' ? (
             <Button variant="primary" size="md" icon={<Plus className="w-4 h-4" />} onClick={openComposer}>
@@ -307,7 +308,7 @@ export const AnnouncementBoardView: React.FC<AnnouncementBoardViewProps> = ({ us
         columns={4}
         className="mt-0"
         items={[
-          { label: 'Open issues', value: String(metrics.openIssues), trend: metrics.openIssues > 0 ? 'Needs attention' : 'Clear', trendType: metrics.openIssues > 0 ? 'danger' : 'sage', subline: 'Issues + urgents unresolved', icon: <AlertTriangle className="w-4 h-4" /> },
+          { label: 'Open issues', value: String(metrics.openIssues), trend: metrics.openIssues > 0 ? 'Needs attention' : 'All clear', trendType: metrics.openIssues > 0 ? 'danger' : 'sage', subline: 'Issues + urgents unresolved', icon: <AlertTriangle className="w-4 h-4" /> },
           { label: 'Posted this week', value: String(metrics.thisWeek), subline: 'Fresh threads', icon: <Megaphone className="w-4 h-4" /> },
           { label: 'Replies exchanged', value: String(metrics.totalReplies), subline: 'Across all threads', icon: <MessageSquare className="w-4 h-4" /> },
           { label: 'Total posts', value: String(metrics.total), subline: 'On the board', icon: <Clock3 className="w-4 h-4" /> },

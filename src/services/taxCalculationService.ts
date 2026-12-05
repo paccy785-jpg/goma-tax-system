@@ -8,6 +8,7 @@ import {
   setDoc,
   Unsubscribe,
 } from 'firebase/firestore';
+import { listenCollection, docsByFieldDesc } from './liveQuery';
 import { db } from '../firebase/config';
 import { PaymentMethod, PAYMENT_METHOD_LABELS, UserRole } from '../types';
 import { amountInFrenchWords, roundMoney } from '../utils/frenchNumber';
@@ -236,8 +237,14 @@ export function subscribeToTaxCalculations(
     orderBy('createdAt', 'desc'),
     ...(limitCount === null ? [] : [limit(limitCount)])
   );
-  return onSnapshot(
-    q,
+  return listenCollection(
+    {
+      key: TAX_CALCULATIONS_COLLECTION,
+      shared: limitCount === null,
+      sharedQuery: () => collection(db, TAX_CALCULATIONS_COLLECTION),
+      directQuery: () => q,
+      order: (s) => docsByFieldDesc(s, 'createdAt'),
+    },
     (snapshot) => onData(snapshot.docs.map((d) => ({ ...(d.data() as TaxCalculation), id: d.id }))),
     (err) => {
       console.warn('[TaxCalculations] Listener error:', err);

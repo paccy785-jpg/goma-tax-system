@@ -120,50 +120,6 @@ export const TransferView: React.FC<{ userRole: UserRole }> = ({ userRole }) => 
 
   return (
     <>
-      <div className="mb-6 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
-        <div className="relative w-full max-w-xl">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
-          <input
-            type="search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && setQ('')}
-            aria-label="Rechercher un transfert"
-            className="w-full h-11 pl-10 pr-10 rounded-[12px] border border-line bg-surface text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none transition-premium shadow-xs"
-          />
-          {q && (
-            <button
-              type="button"
-              onClick={() => setQ('')}
-              aria-label="Effacer la recherche"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted hover:text-ink hover:bg-surface2 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-        {canTransfer && (
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
-              variant="ghost"
-              size="md"
-              icon={<UserMinus className="w-4 h-4" />}
-              onClick={() => setRemoveOpen(true)}
-            >
-              Retirer un locataire
-            </Button>
-            <Button
-              variant="primary"
-              size="md"
-              icon={<ArrowLeftRight className="w-4 h-4" />}
-              onClick={() => setOpen(true)}
-            >
-              Nouveau transfert
-            </Button>
-          </div>
-        )}
-      </div>
-
       {/* How many property transfers the register holds. */}
       <MetricStrip
         columns={1}
@@ -193,8 +149,55 @@ export const TransferView: React.FC<{ userRole: UserRole }> = ({ userRole }) => 
               ? `${shown.length} sur ${transfers.length} transfert${transfers.length === 1 ? '' : 's'}`
               : `${transfers.length} transfert${transfers.length === 1 ? '' : 's'} enregistré${transfers.length === 1 ? '' : 's'}`
         }
+        actions={
+          canTransfer ? (
+            <div className="flex items-center gap-2 flex-wrap justify-end">
+              <Button
+                variant="ghost"
+                size="md"
+                icon={<UserMinus className="w-4 h-4" />}
+                onClick={() => setRemoveOpen(true)}
+              >
+                Retirer un locataire
+              </Button>
+              <Button
+                variant="primary"
+                size="md"
+                icon={<ArrowLeftRight className="w-4 h-4" />}
+                onClick={() => setOpen(true)}
+              >
+                Nouveau transfert
+              </Button>
+            </div>
+          ) : undefined
+        }
         padding="none"
       >
+        {/* Search the transfers — inside the table, right below the KPI card,
+            as on Registration and Declarations. */}
+        <div className="p-4 sm:p-5 border-b border-line bg-surface2/30">
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setQ('')}
+              aria-label="Rechercher un transfert"
+              className="w-full pl-9 pr-9 py-2 bg-surface border border-line rounded-[10px] text-xs text-ink placeholder:text-muted focus:border-accent focus:outline-none transition-premium font-sans"
+            />
+            {q && (
+              <button
+                type="button"
+                onClick={() => setQ('')}
+                aria-label="Effacer la recherche"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted hover:text-ink hover:bg-surface2 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
         {loading ? (
           <TableSkeleton rows={4} cols={5} />
         ) : transfers.length === 0 ? (

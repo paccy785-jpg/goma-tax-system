@@ -217,6 +217,8 @@ export const BankAgentView: React.FC<{
     () => notes.filter((n) => !!n.taxateur && !!n.ordonnateur && !n.comptable).length,
     [notes]
   );
+  /** Notes de perception whose accountant's part — the payment — is recorded. */
+  const filledByComptable = useMemo(() => notes.filter((n) => !!n.comptable).length, [notes]);
   const paid = rows.filter((r) => r.state === 'paid');
   const sum = (list: typeof rows) =>
     Math.round(list.reduce((s, r) => s + (r.confirmation?.amountUSD ?? r.d.amountUSD), 0) * 100) / 100;
@@ -259,7 +261,7 @@ export const BankAgentView: React.FC<{
           {/* How many notes de perception are waiting for the accountant's part:
               taxateur and ordonnateur filled in, payment not yet recorded. */}
           <MetricStrip
-            columns={1}
+            columns={2}
             items={[
               {
                 label: 'Attente du comptable',
@@ -269,19 +271,30 @@ export const BankAgentView: React.FC<{
                 subline: 'Notes de perception à enregistrer au bureau comptable',
                 icon: <Clock className="w-4 h-4 text-accent" />,
               },
+              {
+                // Every note whose payment the accountant has already recorded —
+                // the same count as "paiements enregistrés" under the table.
+                label: 'Notes de perception remplies',
+                value: filledByComptable,
+                trendType: 'sage',
+                subline: 'Remplies par le comptable',
+                icon: <BadgeCheck className="w-4 h-4 text-sage" />,
+              },
             ]}
           />
 
-          {canConfirm && (
-            <div className="mb-4 flex justify-end">
-              <Button variant="primary" size="md" icon={<Landmark className="w-4 h-4" />} onClick={() => setPayOpen(true)}>
-                Remplir la note de perception
-              </Button>
-            </div>
-          )}
+          {/* "Remplir la note de perception" sits in the table's header, beside
+              its search field, as on the other tabs. */}
           <ComptableTable
             notes={notes}
             loading={notesLoading}
+            action={
+              canConfirm ? (
+                <Button variant="primary" size="md" icon={<Landmark className="w-4 h-4" />} onClick={() => setPayOpen(true)}>
+                  Remplir la note de perception
+                </Button>
+              ) : undefined
+            }
             onAdd={canConfirm ? () => setPayOpen(true) : undefined}
             onFill={
               canConfirm
@@ -310,28 +323,6 @@ export const BankAgentView: React.FC<{
         </>
       ) : (
       <>
-      <div className="mb-4 max-w-xl relative">
-        <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
-        <input
-          type="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => e.key === 'Escape' && setQ('')}
-          aria-label="Rechercher"
-          className="w-full h-11 pl-10 pr-10 rounded-[12px] border border-line bg-surface text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none transition-premium shadow-xs"
-        />
-        {q && (
-          <button
-            type="button"
-            onClick={() => setQ('')}
-            aria-label="Effacer la recherche"
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted hover:text-ink hover:bg-surface2 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
-      </div>
-
       <MetricStrip
         columns={3}
         items={[
@@ -359,6 +350,29 @@ export const BankAgentView: React.FC<{
           },
         ]}
       />
+
+      {/* Search by taxpayer name — right below the KPI cards. */}
+      <div className="mb-4 max-w-xl relative">
+        <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && setQ('')}
+          aria-label="Rechercher"
+          className="w-full h-11 pl-10 pr-10 rounded-[12px] border border-line bg-surface text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none transition-premium shadow-xs"
+        />
+        {q && (
+          <button
+            type="button"
+            onClick={() => setQ('')}
+            aria-label="Effacer la recherche"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted hover:text-ink hover:bg-surface2 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
 
       <Panel
         title="Paiements des déclarations"

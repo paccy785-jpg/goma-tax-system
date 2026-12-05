@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, FilePen, Printer, Receipt, Save, Search, X } from 'lucide-react';
+import { AlertCircle, CheckCheck, Clock, FilePen, Printer, Receipt, Save, Search, X } from 'lucide-react';
 import { DgiReceiptModal } from './DgiReceiptModal';
+import { DgiTaxSubTabs, type DgiTaxSubTab } from './DgiTaxSubTabs';
 import { Button, MetricStrip, PageHeader, Panel } from '../ui';
 import { TaxpayerSearch } from '../transfer/TaxpayerSearch';
 import { subscribeToBusinesses } from '../../services/dbService';
@@ -15,6 +16,7 @@ import type { Business, UserRole } from '../../types';
 import { formatMontant } from './DgiCalculImpotView';
 import { unsettledCalculs } from '../../utils/dgiRecords';
 import { todayDateString } from '../../utils/date';
+import { parseFigure } from '../../utils/parseFigure';
 import {
   moisLabel,
   subscribeToDgiCalculsImpot,
@@ -22,6 +24,38 @@ import {
   type MontantDevise,
 } from '../../services/dgiCalculImpotService';
 import { impotTotalDuOf, montantsPayesOf, sumMontantsPayes } from '../../services/dgiDeclarationService';
+import {
+  subscribeToDgiIbpPetitesDeclarations,
+  type DgiIbpPetiteDeclaration,
+} from '../../services/dgiIbpPetitesService';
+import {
+  subscribeToDgiTvaDeclarations,
+  subscribeToDgiTvaPaiements,
+  unpaidDeclarations,
+  type DgiTvaDeclaration,
+  type DgiTvaPaiement,
+} from '../../services/dgiTvaService';
+import {
+  subscribeToDgiIbpDeclarations,
+  subscribeToDgiIbpPaiements,
+  type DgiIbpDeclaration,
+  type DgiIbpPaiement,
+} from '../../services/dgiIbpService';
+import { FillIbpPaiementCard, FillTvaPaiementCard, figureText, tvaPeriodeLabel } from './DgiTvaIbpPaymentCards';
+
+/** Amounts of the IBP-PE table: whole numbers as is, others with two decimals. */
+const montantText = (n: number) =>
+  Number.isFinite(n)
+    ? n.toLocaleString('fr-FR', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })
+    : '—';
+
+/** Sums per currency, as text: "113 999 FC", "250$", or both ("113 999 FC · 250$"); "0 FC" when nothing. */
+function sumsText(t: { usd: number; cdf: number }): string {
+  const parts: string[] = [];
+  if (t.cdf !== 0) parts.push(formatMontant({ montant: t.cdf, devise: 'CDF' }));
+  if (t.usd !== 0) parts.push(formatMontant({ montant: t.usd, devise: 'USD' }));
+  return parts.length ? parts.join(' · ') : formatMontant({ montant: 0, devise: 'CDF' });
+}
 
 /** Amounts, one per line ("113 999 FC" / "250$"), or "—". */
 const Montants: React.FC<{ list: MontantDevise[] }> = ({ list }) =>
@@ -37,11 +71,63 @@ const Montants: React.FC<{ list: MontantDevise[] }> = ({ list }) =>
 
 type Actor = { uid: string; displayName: string; role: UserRole };
 
-/** Subtabs of the Accountant tab: the declarations, and the payment history. */
-type AccountantSubTab = 'declarations' | 'payments';
-const ACCOUNTANT_SUBTABS: { id: AccountantSubTab; label: string; hint: string }[] = [
-  { id: 'declarations', label: 'Déclarations', hint: 'Déclarations remplies par le comptable' },
-  { id: 'payments', label: 'Historique des paiements', hint: 'Encaissements enregistrés, par quittance' },
+/**
+ * Subtabs of the Accountant tab: the declarations (IPR), the TVA, the IBP
+ * (grandes et moyennes entreprises) and the IBP-PE (petites entreprises). The
+ * payment history is its own tab, right below Accountant (DgiPaymentHistoryView).
+ */
+type AccountantSubTab = 'declarations' | 'tva' | 'ibp' | 'ibpPetites';
+// The official titles, kept in French in both languages.
+const ACCOUNTANT_SUBTABS: DgiTaxSubTab<AccountantSubTab>[] = [
+  { id: 'declarations', code: 'IPR', label: 'IMPÔTS PROFESSIONNEL ET EXCEPTIONNEL SUR LES RÉMUNÉRATIONS', hint: 'Déclarations remplies par le comptable' },
+  { id: 'tva', code: 'TVA', label: 'TAXE SUR LA VALEUR AJOUTEE', hint: 'Taxe sur la valeur ajoutée' },
+  {
+    id: 'ibp',
+    code: 'IBP',
+    label: 'IMPÔT SUR LES BENEFICES ET PROFITS A CHARGE DES GRANDES ET MOYENNES ENTREPRISES',
+    hint: 'Impôt sur les bénéfices et profits',
+  },
+  {
+    id: 'ibpPetites',
+    code: 'IBP-PE',
+    label: 'DECLARATION DE IBP A CHARGE DES PETITES ENTREPRISES',
+    hint: 'Impôt sur les bénéfices et profits — petites entreprises',
+  },
+];
+
+/**
+ * The TVA table of the Accountant tab: the titles of its "Fill in
+ * declaration" card, in the card's order, plus the Montant payé of each —
+ * the same column the IBP table has.
+ */
+const TVA_TABLE_HEADERS: { label: string; w: string; official?: boolean; right?: boolean }[] = [
+  { label: 'Contribuable', w: 'w-[28%]' },
+  { label: 'MONTANT PAYE', w: 'w-[18%]', official: true, right: true },
+  { label: 'MODE DE PAIEMENT', w: 'w-[18%]', official: true },
+  { label: 'N° du récépissé', w: 'w-[18%]', official: true },
+  { label: 'Date du récépissé', w: 'w-[18%]', official: true },
+];
+
+/** The IBP table of the Accountant tab, in the order given. */
+const IBP_TABLE_HEADERS: { label: string; w: string; official?: boolean; right?: boolean }[] = [
+  { label: 'Contribuable', w: 'w-[24%]' },
+  { label: 'MONTANT PAYE', w: 'w-[16%]', official: true, right: true },
+  { label: 'MODE DE PAIEMENT', w: 'w-[18%]', official: true },
+  { label: 'N° Attestation de paiement', w: 'w-[20%]', official: true },
+  { label: 'Date de dépôt de la déclaration', w: 'w-[22%]', official: true },
+];
+
+/**
+ * The IBP-PE table of the Accountant tab: the fields of its "Fill in
+ * declaration" card, in the card's order, plus the Montant payé that the
+ * taxpayer's saved IBP-PE declaration fills in.
+ */
+const IBP_PETITES_TABLE_HEADERS: { label: string; w: string; official?: boolean; right?: boolean }[] = [
+  { label: 'Contribuable', w: 'w-[28%]' },
+  { label: 'MONTANT PAYE', w: 'w-[18%]', official: true, right: true },
+  { label: 'MODE DE PAIEMENT', w: 'w-[18%]', official: true },
+  { label: 'N° du récépissé', w: 'w-[18%]', official: true },
+  { label: 'Date du récépissé', w: 'w-[18%]', official: true },
 ];
 
 const inputClass =
@@ -59,13 +145,15 @@ const adresseOf = (b: Business) => [b.physicalAddress, b.quartier, b.commune].fi
  * quittance, Date de la quittance — one row per saved card.
  */
 const TABLE_HEADERS: { label: string; w: string }[] = [
-  { label: 'Contribuable', w: 'w-[24%]' },
-  { label: 'Mode de paiement', w: 'w-[11%]' },
-  { label: 'Montant payé', w: 'w-[13%]' },
-  { label: 'Date', w: 'w-[11%]' },
-  { label: 'Qualité', w: 'w-[14%]' },
-  { label: 'Numéro de la quittance', w: 'w-[14%]' },
-  { label: 'Date de la quittance', w: 'w-[13%]' },
+  { label: 'Contribuable', w: 'w-[21%]' },
+  { label: 'Mode de paiement', w: 'w-[10%]' },
+  { label: 'Montant payé', w: 'w-[12%]' },
+  { label: 'Date', w: 'w-[10%]' },
+  { label: 'Qualité', w: 'w-[11%]' },
+  { label: 'Numéro de la quittance', w: 'w-[12%]' },
+  { label: 'Date de la quittance', w: 'w-[10%]' },
+  // The "Fill in declaration" button of each declaration not yet filled.
+  { label: 'Action', w: 'w-[14%]' },
 ];
 
 /**
@@ -77,7 +165,31 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
   // feeds the collected totals. The read-only Auditor may look at the tab but
   // must not file — the same rule the DPRNK Accountant applies.
   const canConfirm = actor.role === 'Admin' || actor.role === 'Supervisor' || actor.role === 'Cashier';
-  const [open, setOpen] = useState(false);
+  /**
+   * The declaration (Calcul d'impôt) whose "Fill in declaration" button was
+   * clicked — the card opens on it — or null when the card is closed.
+   */
+  const [filling, setFilling] = useState<DgiCalculImpot | null>(null);
+  /** The TVA subtab's "Fill in declaration" card is open. */
+  const [fillingTva, setFillingTva] = useState(false);
+  /** The IBP subtab's "Fill in declaration" card is open. */
+  const [fillingIbp, setFillingIbp] = useState(false);
+  /** The IBP-PE subtab's "Fill in declaration" card is open. */
+  const [fillingIbpPetites, setFillingIbpPetites] = useState(false);
+  /** TVA and IBP tables: search by taxpayer name. */
+  const [tvaQuery, setTvaQuery] = useState('');
+  const [ibpQuery, setIbpQuery] = useState('');
+  /** IBP-PE table: search by taxpayer name. */
+  const [ibpPetitesQuery, setIbpPetitesQuery] = useState('');
+  /** Saved IBP-PE declarations — where the table's Montant payé comes from. */
+  const [ibpPetitesRows, setIbpPetitesRows] = useState<DgiIbpPetiteDeclaration[]>([]);
+  const [ibpPetitesLoading, setIbpPetitesLoading] = useState(true);
+  /** TVA and IBP: the declarations (Declarations tab) and their payments. */
+  const [tvaDecls, setTvaDecls] = useState<DgiTvaDeclaration[]>([]);
+  const [tvaPaiements, setTvaPaiements] = useState<DgiTvaPaiement[]>([]);
+  const [ibpDecls, setIbpDecls] = useState<DgiIbpDeclaration[]>([]);
+  const [ibpPaiements, setIbpPaiements] = useState<DgiIbpPaiement[]>([]);
+  const [tvaIbpLoaded, setTvaIbpLoaded] = useState({ tvaD: false, tvaP: false, ibpD: false, ibpP: false });
   const [subTab, setSubTab] = useState<AccountantSubTab>('declarations');
   /** Declarations table: search by taxpayer name. */
   const [nameQuery, setNameQuery] = useState('');
@@ -91,6 +203,51 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
   // The registered taxpayers, live, for the card's search field.
   useEffect(() => subscribeToBusinesses((b) => setTaxpayers(b || [])), []);
   useEffect(() => subscribeToDgiCalculsImpot(setCalculs), []);
+  useEffect(
+    () =>
+      subscribeToDgiTvaDeclarations((r) => {
+        setTvaDecls(r);
+        setTvaIbpLoaded((l) => ({ ...l, tvaD: true }));
+      }),
+    [],
+  );
+  useEffect(
+    () =>
+      subscribeToDgiTvaPaiements((r) => {
+        setTvaPaiements(r);
+        setTvaIbpLoaded((l) => ({ ...l, tvaP: true }));
+      }),
+    [],
+  );
+  useEffect(
+    () =>
+      subscribeToDgiIbpDeclarations((r) => {
+        setIbpDecls(r);
+        setTvaIbpLoaded((l) => ({ ...l, ibpD: true }));
+      }),
+    [],
+  );
+  useEffect(
+    () =>
+      subscribeToDgiIbpPaiements((r) => {
+        setIbpPaiements(r);
+        setTvaIbpLoaded((l) => ({ ...l, ibpP: true }));
+      }),
+    [],
+  );
+  const tvaLoading = !tvaIbpLoaded.tvaD || !tvaIbpLoaded.tvaP;
+  const ibpLoading = !tvaIbpLoaded.ibpD || !tvaIbpLoaded.ibpP;
+  /** Declarations waiting for the accountant: those no payment has settled yet. */
+  const tvaPending = useMemo(() => unpaidDeclarations(tvaDecls, tvaPaiements), [tvaDecls, tvaPaiements]);
+  const ibpPending = useMemo(() => unpaidDeclarations(ibpDecls, ibpPaiements), [ibpDecls, ibpPaiements]);
+  useEffect(
+    () =>
+      subscribeToDgiIbpPetitesDeclarations((r) => {
+        setIbpPetitesRows(r);
+        setIbpPetitesLoading(false);
+      }),
+    [],
+  );
 
   useEffect(
     () =>
@@ -111,55 +268,396 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
 
   /** The declarations whose taxpayer name contains every word typed (accents and case ignored). */
   const fold = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  /** TVA and IBP tables: the payments whose taxpayer name contains every word typed. */
+  const tvaWords = fold(tvaQuery.trim()).split(/\s+/).filter(Boolean);
+  const shownTva = tvaWords.length === 0 ? tvaPaiements : tvaPaiements.filter((p) => tvaWords.every((w) => fold(p.contribuableName || '').includes(w)));
+  const ibpWords = fold(ibpQuery.trim()).split(/\s+/).filter(Boolean);
+  const shownIbp = ibpWords.length === 0 ? ibpPaiements : ibpPaiements.filter((p) => ibpWords.every((w) => fold(p.contribuableName || '').includes(w)));
   const nameWords = fold(nameQuery.trim()).split(/\s+/).filter(Boolean);
-  const shownRows =
-    nameWords.length === 0 ? rows : rows.filter((d) => nameWords.every((w) => fold(d.contribuableName || '').includes(w)));
+  const matches = (name?: string) => nameWords.every((w) => fold(name || '').includes(w));
+  const shownRows = nameWords.length === 0 ? rows : rows.filter((d) => matches(d.contribuableName));
+  /**
+   * The declarations the accountant has not filled yet, newest first: each
+   * shows its "Fill in declaration" button. Once filled, a declaration leaves
+   * this list and shows as a filled row instead.
+   */
+  const pendingCalculs = useMemo(
+    () =>
+      // A payment saved before payments were linked to their declaration (no
+      // calculId) stands for its taxpayer's latest declaration — the same rule
+      // its Montant payé follows — so unsettledCalculs counts that one as
+      // filled too. The card below offers exactly this list.
+      unsettledCalculs(calculs, rows).sort((x, y) => (y.createdAt || '').localeCompare(x.createdAt || '')),
+    [calculs, rows],
+  );
+  const shownPending = nameWords.length === 0 ? pendingCalculs : pendingCalculs.filter((c) => matches(c.contribuableName));
+  /** The IBP-PE declarations whose taxpayer name contains every word typed. */
+  const ibpPetitesWords = fold(ibpPetitesQuery.trim()).split(/\s+/).filter(Boolean);
+  const shownIbpPetites =
+    ibpPetitesWords.length === 0
+      ? ibpPetitesRows
+      : ibpPetitesRows.filter((d) => ibpPetitesWords.every((w) => fold(d.contribuableName || '').includes(w)));
+  const taxpayerById = useMemo(() => new Map(taxpayers.map((b) => [b.id, b])), [taxpayers]);
+
+  /**
+   * KPI figures of the IPR subtab, per currency (USD and CDF never added
+   * together): what the declarations waiting to be filled come to (their Impôt
+   * total dû) and what the filled ones come to (the Montant payé of the table).
+   */
+  const kpi = useMemo(() => {
+    let usd = 0;
+    let cdf = 0;
+    for (const c of pendingCalculs) {
+      for (const m of impotTotalDuOf(c)) {
+        if (!Number.isFinite(m.montant)) continue;
+        if (m.devise === 'CDF') cdf += m.montant;
+        else usd += m.montant;
+      }
+    }
+    const waiting = { usd: Math.round(usd * 100) / 100, cdf: Math.round(cdf * 100) / 100 };
+    const filled = sumMontantsPayes(rows, calculs);
+    return { waiting, filled };
+  }, [pendingCalculs, rows, calculs]);
 
   return (
     <div className="space-y-8 font-sans">
-      <PageHeader
-        title="Accountant"
-        actions={
-          canConfirm ? (
-            <Button variant="primary" size="md" icon={<FilePen className="w-4 h-4" />} onClick={() => setOpen(true)}>
-              Fill in declaration
-            </Button>
-          ) : undefined
-        }
-      />
+      <PageHeader title="Accountant" />
 
-      {/* Same segmented control as the other pages' subtabs. */}
-      <div
-        role="tablist"
-        aria-label="Accountant sections"
-        className="inline-flex items-center gap-1 p-1 rounded-[12px] bg-surface2 border border-line"
-      >
-        {ACCOUNTANT_SUBTABS.map((tab) => {
-          const isActive = tab.id === subTab;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              title={tab.hint}
-              onClick={() => setSubTab(tab.id)}
-              className={`px-4 py-2 rounded-[9px] text-xs font-semibold transition-premium cursor-pointer whitespace-nowrap ${
-                isActive
-                  ? 'bg-surface text-accent shadow-[0_2px_8px_oklch(20%_0.03_260/0.08)] border border-accent/20'
-                  : 'text-muted hover:text-ink border border-transparent'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* One tile per tax: its short code, then its full official title. */}
+      <DgiTaxSubTabs<AccountantSubTab> tabs={ACCOUNTANT_SUBTABS} active={subTab} onChange={setSubTab} ariaLabel="Accountant sections" codeOnly />
 
-      {subTab === 'payments' ? (
-        <PaymentHistory rows={rows} calculs={calculs} loading={loading} loadError={loadError} />
+      {subTab === 'ibp' ? (
+        // Impôt sur les bénéfices et profits (grandes et moyennes entreprises):
+        // its "Fill in declaration" button, and its declarations (none yet).
+        <div className="space-y-4">
+          {/*
+            What waits for the accountant (IBP declarations of the Declarations
+            tab not paid yet), and what is filled (the payments recorded here).
+          */}
+          <MetricStrip
+            columns={2}
+            className="!mt-0"
+            items={[
+              {
+                label: 'Déclarations en attente',
+                value: ibpLoading ? '…' : ibpPending.length.toLocaleString('fr-FR'),
+                trendType: 'warn',
+                subline: 'À remplir par le comptable',
+                icon: <Clock className="w-4 h-4 text-accent" />,
+              },
+              {
+                label: 'Déclarations remplies',
+                value: ibpLoading ? '…' : ibpPaiements.length.toLocaleString('fr-FR'),
+                trendType: 'sage',
+                subline: 'Remplies par le comptable',
+                icon: <CheckCheck className="w-4 h-4 text-accent" />,
+              },
+            ]}
+          />
+          {canConfirm && (
+            <div className="flex justify-end">
+              <Button variant="primary" size="md" icon={<FilePen className="w-4 h-4" />} onClick={() => setFillingIbp(true)}>
+                Fill in declaration
+              </Button>
+            </div>
+          )}
+          {/* The IBP table: Contribuable, MONTANT PAYE, MODE DE PAIEMENT, N° Attestation de paiement, Date de dépôt de la déclaration. */}
+          <Panel
+            title={
+              <span className="text-[13px] tracking-[0.03em]">
+                IMPÔT SUR LES BENEFICES ET PROFITS A CHARGE DES GRANDES ET MOYENNES ENTREPRISES
+              </span>
+            }
+            padding="none"
+          >
+            {/* Search by taxpayer name — no text inside the field. */}
+            <TaxpayerNameSearch id="dgi-ibp-name-search" value={ibpQuery} onChange={setIbpQuery} />
+            <div className="overflow-x-auto scroll-x-visible">
+              <table className="premium-table premium-table--grid w-full min-w-[900px] table-fixed text-left border-collapse font-sans">
+                <thead>
+                  <tr className="border-b border-line bg-surface2/50">
+                    {IBP_TABLE_HEADERS.map((h) => (
+                      <th
+                        key={h.label}
+                        scope="col"
+                       
+                        className={`${h.w} px-4 py-3.5 text-[11px] font-bold uppercase tracking-[0.06em] text-faint align-bottom ${
+                          h.right ? 'text-right' : 'text-left'
+                        }`}
+                      >
+                        {h.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {ibpLoading ? (
+                    <tr>
+                      <td colSpan={IBP_TABLE_HEADERS.length} className="px-4 py-10 text-center text-xs text-muted">
+                        Chargement…
+                      </td>
+                    </tr>
+                  ) : shownIbp.length === 0 ? (
+                    <tr>
+                      <td colSpan={IBP_TABLE_HEADERS.length} className="px-4 py-10 text-center text-xs text-muted">
+                        {ibpWords.length > 0 ? 'Aucun contribuable ne correspond à la recherche.' : 'Aucune déclaration enregistrée.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    shownIbp.map((p) => (
+                      <tr key={p.id} className="hover:bg-surface2/30 transition-premium">
+                        <td className={td}>
+                          <div className="font-semibold break-words">{p.contribuableName || '—'}</div>
+                          <div className="text-[11px] text-muted mt-0.5 break-words">{p.contribuableAdresse || '—'}</div>
+                          <div className="text-[11px] text-muted mt-0.5">
+                            <span>Année</span> <span className="tabular-nums" data-no-i18n>{p.annee}</span>
+                          </div>
+                        </td>
+                        <td className={`${td} text-right tabular-nums font-bold whitespace-nowrap`}>{figureText(p.montantPaye)}</td>
+                        <td className={td}>{p.modePaiement || '—'}</td>
+                        <td className={`${td} font-mono tabular-nums break-words`}>{p.numeroAttestation || '—'}</td>
+                        <td className={`${td} font-mono tabular-nums whitespace-nowrap`} data-no-i18n>
+                          {frDay(p.dateDepot)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+        </div>
+      ) : subTab === 'tva' ? (
+        // Taxe sur la valeur ajoutée: its "Fill in declaration" button, and
+        // its declarations (none yet).
+        <div className="space-y-4">
+          {/*
+            What waits for the accountant (TVA declarations of the Declarations
+            tab not paid yet), and what is filled (the payments recorded here).
+          */}
+          <MetricStrip
+            columns={2}
+            className="!mt-0"
+            items={[
+              {
+                label: 'Déclarations en attente',
+                value: tvaLoading ? '…' : tvaPending.length.toLocaleString('fr-FR'),
+                trendType: 'warn',
+                subline: 'À remplir par le comptable',
+                icon: <Clock className="w-4 h-4 text-accent" />,
+              },
+              {
+                label: 'Déclarations remplies',
+                value: tvaLoading ? '…' : tvaPaiements.length.toLocaleString('fr-FR'),
+                trendType: 'sage',
+                subline: 'Remplies par le comptable',
+                icon: <CheckCheck className="w-4 h-4 text-accent" />,
+              },
+            ]}
+          />
+          {canConfirm && (
+            <div className="flex justify-end">
+              <Button variant="primary" size="md" icon={<FilePen className="w-4 h-4" />} onClick={() => setFillingTva(true)}>
+                Fill in declaration
+              </Button>
+            </div>
+          )}
+          {/* The TVA table: exactly the card's titles, in the card's order. */}
+          <Panel
+            title={<span className="text-[13px] tracking-[0.03em]">TAXE SUR LA VALEUR AJOUTEE</span>}
+            padding="none"
+          >
+            {/* Search by taxpayer name — no text inside the field. */}
+            <TaxpayerNameSearch id="dgi-tva-name-search" value={tvaQuery} onChange={setTvaQuery} />
+            <div className="overflow-x-auto scroll-x-visible">
+              <table className="premium-table premium-table--grid w-full min-w-[900px] table-fixed text-left border-collapse font-sans">
+                <thead>
+                  <tr className="border-b border-line bg-surface2/50">
+                    {TVA_TABLE_HEADERS.map((h) => (
+                      <th
+                        key={h.label}
+                        scope="col"
+                       
+                        className={`${h.w} px-4 py-3.5 text-[11px] font-bold uppercase tracking-[0.06em] text-faint align-bottom ${
+                          h.right ? 'text-right' : 'text-left'
+                        }`}
+                      >
+                        {h.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {tvaLoading ? (
+                    <tr>
+                      <td colSpan={TVA_TABLE_HEADERS.length} className="px-4 py-10 text-center text-xs text-muted">
+                        Chargement…
+                      </td>
+                    </tr>
+                  ) : shownTva.length === 0 ? (
+                    <tr>
+                      <td colSpan={TVA_TABLE_HEADERS.length} className="px-4 py-10 text-center text-xs text-muted">
+                        {tvaWords.length > 0 ? 'Aucun contribuable ne correspond à la recherche.' : 'Aucune déclaration de TVA enregistrée.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    shownTva.map((p) => (
+                      <tr key={p.id} className="hover:bg-surface2/30 transition-premium">
+                        <td className={td}>
+                          <div className="font-semibold break-words">{p.contribuableName || '—'}</div>
+                          <div className="text-[11px] text-muted mt-0.5 break-words">{p.contribuableAdresse || '—'}</div>
+                          <div className="text-[11px] text-muted mt-0.5">{tvaPeriodeLabel(p.periode)}</div>
+                        </td>
+                        <td className={`${td} text-right tabular-nums font-bold whitespace-nowrap`}>{figureText(p.montantPaye)}</td>
+                        <td className={td}>{p.modePaiement || '—'}</td>
+                        <td className={`${td} font-mono tabular-nums break-words`}>{p.numeroRecepisse || '—'}</td>
+                        <td className={`${td} font-mono tabular-nums whitespace-nowrap`} data-no-i18n>
+                          {frDay(p.dateRecepisse)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+        </div>
+      ) : subTab === 'ibpPetites' ? (
+        // Impôt sur les bénéfices et profits — petites entreprises: its KPI
+        // cards, its "Fill in declaration" button and its declarations table,
+        // whose columns are the card's fields.
+        <div className="space-y-4">
+          <MetricStrip
+            columns={2}
+            className="!mt-0"
+            items={[
+              {
+                label: 'Déclarations en attente',
+                value: ibpPetitesLoading ? '…' : ibpPetitesRows.length.toLocaleString('fr-FR'),
+                trendType: 'warn',
+                subline: 'À remplir par le comptable',
+                icon: <Clock className="w-4 h-4 text-accent" />,
+              },
+              {
+                label: 'Déclarations remplies',
+                value: '0',
+                trendType: 'sage',
+                subline: 'Remplies par le comptable',
+                icon: <CheckCheck className="w-4 h-4 text-accent" />,
+              },
+            ]}
+          />
+          {canConfirm && (
+            <div className="flex justify-end">
+              <Button
+                variant="primary"
+                size="md"
+                icon={<FilePen className="w-4 h-4" />}
+                onClick={() => setFillingIbpPetites(true)}
+              >
+                Fill in declaration
+              </Button>
+            </div>
+          )}
+
+          {/* The IBP-PE table: Contribuable, MONTANT PAYE (from the taxpayer's
+              saved IBP-PE declaration), MODE DE PAIEMENT, N° du récépissé,
+              Date du récépissé — the fields of the "Fill in declaration" card. */}
+          <Panel
+            title={
+              <span className="text-[13px] tracking-[0.03em]">
+                IMPÔT SUR LES BENEFICES ET PROFITS A CHARGE DES PETITES ENTREPRISES
+              </span>
+            }
+            padding="none"
+          >
+            {/* Search by taxpayer name — no text inside the field. */}
+            <TaxpayerNameSearch id="dgi-ibp-petites-name-search" value={ibpPetitesQuery} onChange={setIbpPetitesQuery} />
+            <div className="overflow-x-auto scroll-x-visible">
+              <table className="premium-table premium-table--grid w-full min-w-[900px] table-fixed text-left border-collapse font-sans">
+                <thead>
+                  <tr className="border-b border-line bg-surface2/50">
+                    {IBP_PETITES_TABLE_HEADERS.map((h) => (
+                      <th
+                        key={h.label}
+                        scope="col"
+                        className={`${h.w} px-4 py-3.5 text-[11px] font-bold uppercase tracking-[0.06em] text-faint align-bottom ${
+                          h.right ? 'text-right' : 'text-left'
+                        }`}
+                      >
+                        {h.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {shownIbpPetites.length === 0 ? (
+                    <tr>
+                      <td colSpan={IBP_PETITES_TABLE_HEADERS.length} className="px-4 py-10 text-center text-xs text-muted">
+                        {ibpPetitesWords.length > 0
+                          ? 'Aucun contribuable ne correspond à la recherche.'
+                          : 'Aucune déclaration enregistrée.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    shownIbpPetites.map((d) => (
+                      <tr key={d.id} className="hover:bg-surface2/30 transition-premium">
+                        <td className="px-4 py-3 align-top text-xs text-ink">
+                          <div className="font-semibold">{d.contribuableName || '—'}</div>
+                          <div className="text-[11px] text-muted mt-0.5">
+                            {d.contribuableNif ? `NIF ${d.contribuableNif}` : '—'}
+                          </div>
+                          {d.annee !== undefined && (
+                            <div className="text-[11px] text-muted mt-0.5">
+                              <span>Année</span> <span className="tabular-nums" data-no-i18n>{d.annee}</span>
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 align-top text-xs text-ink text-right tabular-nums whitespace-nowrap font-bold">
+                          {montantText(d.montantPaye)}
+                        </td>
+                        {/* Payment details are filed from the card; until then
+                            the declaration shows its amount only. */}
+                        <td className="px-4 py-3 align-top text-xs text-muted whitespace-nowrap">—</td>
+                        <td className="px-4 py-3 align-top text-xs text-muted whitespace-nowrap">—</td>
+                        <td className="px-4 py-3 align-top text-xs text-muted whitespace-nowrap">—</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+        </div>
       ) : (
-      <Panel title="Déclarations" padding="none">
+      <>
+      {/* What waits for the accountant, and what is filled. */}
+      <MetricStrip
+        columns={2}
+        className="!mt-0"
+        items={[
+          {
+            label: 'Déclarations en attente',
+            value: loading ? '…' : pendingCalculs.length.toLocaleString('fr-FR'),
+            trend: loading ? undefined : sumsText(kpi.waiting),
+            trendType: 'warn',
+            subline: 'À remplir par le comptable',
+            icon: <Clock className="w-4 h-4 text-accent" />,
+          },
+          {
+            label: 'Déclarations remplies',
+            value: loading ? '…' : rows.length.toLocaleString('fr-FR'),
+            trend: loading ? undefined : sumsText(kpi.filled),
+            trendType: 'sage',
+            subline: 'Remplies par le comptable',
+            icon: <CheckCheck className="w-4 h-4 text-accent" />,
+          },
+        ]}
+      />
+      <Panel
+        title={<span className="text-[13px] tracking-[0.03em]">DECLARATION MENSUELLE DES IMPÔTS PROFESSIONNEL ET EXCEPTIONNEL SUR LES RÉMUNÉRATIONS</span>}
+        padding="none"
+      >
         {/* Search by taxpayer name — no text inside the field. */}
         <div className="px-6 py-4 border-b border-line">
           <label htmlFor="dgi-decl-name-search" className="block text-xs font-semibold text-ink mb-1.5">
@@ -189,7 +687,7 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
         </div>
         {/* The titles are always shown; the rows are the saved cards, newest first. */}
         <div className="overflow-x-auto scroll-x-visible">
-          <table className="premium-table w-full min-w-[860px] table-fixed text-left border-collapse font-sans">
+          <table className="premium-table premium-table--grid w-full min-w-[1000px] table-fixed text-left border-collapse font-sans">
             <thead>
               <tr className="border-b border-line bg-surface2/50">
                 {TABLE_HEADERS.map((h) => (
@@ -210,7 +708,7 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
                     Chargement…
                   </td>
                 </tr>
-              ) : shownRows.length === 0 ? (
+              ) : shownRows.length === 0 && shownPending.length === 0 ? (
                 <tr>
                   <td colSpan={TABLE_HEADERS.length} className="px-4 py-8 text-center text-xs text-muted">
                     {loadError ||
@@ -220,7 +718,38 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
                   </td>
                 </tr>
               ) : (
-                shownRows.map((d) => (
+                <>
+                {/* The declarations not filled yet, each with its own button. */}
+                {shownPending.map((c) => {
+                  const b = taxpayerById.get(c.contribuableId);
+                  return (
+                    <tr key={`pending-${c.id}`} className="hover:bg-surface2/30 transition-premium">
+                      <td className={td}>
+                        <div className="font-semibold break-words">{c.contribuableName || '—'}</div>
+                        <div className="text-[11px] text-muted mt-0.5 break-words">{(b && adresseOf(b)) || '—'}</div>
+                        <div className="text-[11px] text-muted mt-0.5">
+                          Salaires du mois de {moisLabel(c.salairesMois)} {c.annee}
+                        </div>
+                      </td>
+                      <td className={td}>—</td>
+                      <td className={`${td} text-right`}>—</td>
+                      <td className={td}>—</td>
+                      <td className={td}>—</td>
+                      <td className={td}>—</td>
+                      <td className={td}>—</td>
+                      <td className={`${td} text-right`}>
+                        {canConfirm ? (
+                          <Button variant="primary" size="sm" icon={<FilePen className="w-3.5 h-3.5" />} onClick={() => setFilling(c)}>
+                            Fill in declaration
+                          </Button>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {shownRows.map((d) => (
                   <tr key={d.id} className="hover:bg-surface2/30 transition-premium">
                     <td className={td}>
                       <div className="font-semibold break-words">{d.contribuableName || '—'}</div>
@@ -236,17 +765,53 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
                     <td className={`${td} font-mono tabular-nums whitespace-nowrap`} data-no-i18n>
                       {frDay(d.dateQuittance)}
                     </td>
+                    {/* Filled — no button. */}
+                    <td className={td} />
                   </tr>
-                ))
+                ))}
+                </>
               )}
             </tbody>
           </table>
         </div>
       </Panel>
+      </>
       )}
 
-      {open && canConfirm && (
-        <FillDeclarationCard taxpayers={taxpayers} calculs={calculs} rows={rows} actor={actor} onClose={() => setOpen(false)} onSaved={() => setOpen(false)} />
+      {fillingIbp && canConfirm && (
+        <FillIbpPaiementCard
+          taxpayers={taxpayers}
+          declarations={ibpDecls}
+          paiements={ibpPaiements}
+          actor={actor}
+          onClose={() => setFillingIbp(false)}
+        />
+      )}
+
+      {fillingTva && canConfirm && (
+        <FillTvaPaiementCard
+          taxpayers={taxpayers}
+          declarations={tvaDecls}
+          paiements={tvaPaiements}
+          actor={actor}
+          onClose={() => setFillingTva(false)}
+        />
+      )}
+
+      {fillingIbpPetites && canConfirm && (
+        <FillIbpPetitesAccountantCard taxpayers={taxpayers} onClose={() => setFillingIbpPetites(false)} />
+      )}
+
+      {filling && canConfirm && (
+        <FillDeclarationCard
+          taxpayers={taxpayers}
+          calculs={calculs}
+          rows={rows}
+          actor={actor}
+          initialCalcul={filling}
+          onClose={() => setFilling(null)}
+          onSaved={() => setFilling(null)}
+        />
       )}
     </div>
   );
@@ -269,6 +834,40 @@ const PAYMENT_HEADERS: { label: string; w: string }[] = [
   // The receipt: on screen, on this computer's printer, or on the T6.
   { label: 'Action', w: 'w-[11%]' },
 ];
+
+/**
+ * The Payment History tab of the DGI portal — right below Accountant: every
+ * payment recorded on the "Fill in declaration" card, with its receipt.
+ */
+export const DgiPaymentHistoryView: React.FC = () => {
+  const [rows, setRows] = useState<DgiDeclaration[]>([]);
+  const [calculs, setCalculs] = useState<DgiCalculImpot[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => subscribeToDgiCalculsImpot(setCalculs), []);
+  useEffect(
+    () =>
+      subscribeToDgiDeclarations(
+        (r) => {
+          setRows(r);
+          setLoading(false);
+        },
+        () => {
+          setLoadError('Impossible de charger les déclarations.');
+          setLoading(false);
+        },
+      ),
+    [],
+  );
+
+  return (
+    <div className="space-y-8 font-sans">
+      <PageHeader title="Payment History" />
+      <PaymentHistory rows={rows} calculs={calculs} loading={loading} loadError={loadError} />
+    </div>
+  );
+};
 
 const PaymentHistory: React.FC<{
   rows: DgiDeclaration[];
@@ -359,7 +958,7 @@ const PaymentHistory: React.FC<{
           </div>
         </div>
         <div className="overflow-x-auto scroll-x-visible">
-          <table className="premium-table w-full min-w-[1040px] table-fixed text-left border-collapse font-sans">
+          <table className="premium-table premium-table--grid w-full min-w-[1040px] table-fixed text-left border-collapse font-sans">
             <thead>
               <tr className="border-b border-line bg-surface2/50">
                 {PAYMENT_HEADERS.map((h) => (
@@ -434,28 +1033,194 @@ const PaymentHistory: React.FC<{
  * registered taxpayers), Mode de paiement (Espèces), Date, Qualité, Numéro de
  * la quittance, Date de la quittance.
  */
+/**
+ * The taxpayer name search above a table: a label, the field (no text inside
+ * it) and its × to clear it — the same as on the IPR table.
+ */
+const TaxpayerNameSearch: React.FC<{ id: string; value: string; onChange: (v: string) => void }> = ({ id, value, onChange }) => (
+  <div className="px-6 py-4 border-b border-line">
+    <label htmlFor={id} className="block text-xs font-semibold text-ink mb-1.5">
+      Rechercher un contribuable
+    </label>
+    <div className="relative max-w-md">
+      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
+      <input
+        id={id}
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete="off"
+        className="w-full h-10 pl-9 pr-9 text-sm rounded-[10px] border border-line bg-surface text-ink focus:border-accent focus:outline-none transition-premium"
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange('')}
+          aria-label="Effacer"
+          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted hover:text-ink hover:bg-surface2 cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  </div>
+);
+
+/**
+ * The IBP-PE subtab's "Fill in declaration" card: the taxpayer search, then
+ * Mode de paiement (Espèces), N° du récépissé and Date du récépissé. The rest
+ * of its fields are added step by step.
+ */
+const FillIbpPetitesAccountantCard: React.FC<{ taxpayers: Business[]; onClose: () => void }> = ({
+  taxpayers,
+  onClose,
+}) => {
+  const [contribuable, setContribuable] = useState<Business | null>(null);
+  /** MODE DE PAIEMENT — Espèces only, the app's sole payment method. */
+  const [modePaiement, setModePaiement] = useState<DgiModePaiement>('Espèces');
+  const [numeroRecepisse, setNumeroRecepisse] = useState('');
+  const [dateRecepisse, setDateRecepisse] = useState('');
+  const fieldClass = `${inputClass} border-line`;
+  const labelClass = 'block text-xs font-semibold text-ink mb-1';
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="bg-surface rounded-[18px] border border-line shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="shrink-0 px-6 py-4.5 border-b border-line flex items-center justify-between gap-3 bg-surface">
+          <div className="min-w-0">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent font-sans">
+              Impôt sur les bénéfices et profits — petites entreprises
+            </span>
+            <h2 className="font-display text-lg font-bold text-ink tracking-tight">Fill in declaration</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer"
+            className="p-1.5 rounded-[8px] text-muted hover:text-ink hover:bg-surface2 transition-premium cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex-1 min-h-0 scroll-y-smooth">
+          <div className="p-6 space-y-5 min-w-0">
+            <TaxpayerSearch
+              id="dgi-acct-ibp-petites-contribuable"
+              label="Contribuable"
+              hint="Nom, NIF ou commune"
+              taxpayers={taxpayers}
+              value={contribuable}
+              onChange={setContribuable}
+              showAllOnFocus
+            />
+            {/* Mode de paiement — Espèces only, as on the TVA card. */}
+            <div>
+              <label htmlFor="dgi-acct-ibp-petites-mode" className={labelClass}>
+                Mode de paiement
+              </label>
+              <select
+                id="dgi-acct-ibp-petites-mode"
+                value={modePaiement}
+                onChange={(e) => setModePaiement(e.target.value as DgiModePaiement)}
+                className={`${fieldClass} cursor-pointer`}
+              >
+                {DGI_MODES_PAIEMENT.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="dgi-acct-ibp-petites-num-recepisse" className={labelClass}>
+                N° du récépissé
+              </label>
+              <input
+                id="dgi-acct-ibp-petites-num-recepisse"
+                type="text"
+                autoComplete="off"
+                value={numeroRecepisse}
+                onChange={(e) => setNumeroRecepisse(e.target.value)}
+                className={`${fieldClass} font-mono tabular-nums`}
+              />
+            </div>
+            <div>
+              <label htmlFor="dgi-acct-ibp-petites-date-recepisse" className={labelClass}>
+                Date du récépissé
+              </label>
+              <input
+                id="dgi-acct-ibp-petites-date-recepisse"
+                type="date"
+                value={dateRecepisse}
+                onChange={(e) => setDateRecepisse(e.target.value)}
+                className={`${fieldClass} cursor-pointer`}
+              />
+            </div>
+          </div>
+        </div>
+        <div className="shrink-0 px-6 py-3.5 border-t border-line bg-surface2/40 flex items-center justify-end gap-3">
+          <Button variant="ghost" size="md" onClick={onClose}>
+            Annuler
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const FillDeclarationCard: React.FC<{
   taxpayers: Business[];
   calculs: DgiCalculImpot[];
   /** Payments already recorded — a quittance number pays one declaration. */
   rows: DgiDeclaration[];
   actor: Actor;
+  /** The declaration whose row button opened the card: its taxpayer and itself come pre-selected. */
+  initialCalcul?: DgiCalculImpot | null;
   onClose: () => void;
   onSaved: () => void;
-}> = ({ taxpayers, calculs, rows, actor, onClose, onSaved }) => {
-  const [contribuable, setContribuable] = useState<Business | null>(null);
+}> = ({ taxpayers, calculs, rows, actor, initialCalcul, onClose, onSaved }) => {
+  const [contribuable, setContribuable] = useState<Business | null>(() =>
+    initialCalcul
+      ? taxpayers.find((b) => b.id === initialCalcul.contribuableId) ||
+        // The registry may not have loaded yet, or no longer lists the
+        // taxpayer: the row's declaration still names them.
+        ({
+          id: initialCalcul.contribuableId,
+          businessName: initialCalcul.contribuableName,
+          nif: initialCalcul.contribuableNif,
+        } as Business)
+      : null,
+  );
+  // Once the registry arrives, use the taxpayer's full record (its address).
+  useEffect(() => {
+    if (!contribuable || taxpayers.includes(contribuable)) return;
+    const full = taxpayers.find((b) => b.id === contribuable.id);
+    if (full) setContribuable(full);
+  }, [taxpayers, contribuable]);
   const [modePaiement, setModePaiement] = useState<DgiModePaiement | ''>('Espèces');
   /**
    * The tax declaration (Calcul d'impôt) this payment settles: the taxpayer's
    * most recent one unless another is chosen. Its "Impôt total dû" is the
    * Montant payé.
    */
-  const [calculId, setCalculId] = useState('');
+  const [calculId, setCalculId] = useState(initialCalcul?.id || '');
   const mesCalculs = useMemo(
     () =>
       contribuable
-        ? // A calculation already settled by a payment is not offered again:
-          // settling it twice would collect the tax twice.
+        ? // A calculation already settled by a payment — including one settled
+          // by a payment saved before payments were linked — is not offered
+          // again: settling it twice would collect the tax twice.
           unsettledCalculs(
             calculs
               .filter((c) => c.contribuableId === contribuable.id)
@@ -465,7 +1230,11 @@ const FillDeclarationCard: React.FC<{
         : [],
     [calculs, contribuable, rows],
   );
-  const calcul = mesCalculs.find((c) => c.id === calculId) || mesCalculs[0] || null;
+  // The declaration chosen (or the one whose row opened the card) — never
+  // silently another one: if it gets settled meanwhile (by a colleague), the
+  // card says so instead of moving the payment to a different period.
+  const calcul = calculId ? mesCalculs.find((c) => c.id === calculId) || null : mesCalculs[0] || null;
+  const chosenGone = !!calculId && !calcul && !!contribuable;
   const montantPaye = calcul ? impotTotalDuOf(calcul) : [];
   const [date, setDate] = useState('');
   const [qualite, setQualite] = useState('');
@@ -500,9 +1269,11 @@ const FillDeclarationCard: React.FC<{
       // The taxpayer may have calculations that are all settled already — that
       // is a different answer from "no calculation recorded".
       const hasAny = calculs.some((c) => c.contribuableId === contribuable.id);
-      e.calcul = hasAny
-        ? 'Toutes les déclarations de ce contribuable sont déjà réglées.'
-        : 'Ce contribuable n’a aucune déclaration enregistrée (onglet Declarations).';
+      e.calcul = chosenGone
+        ? 'Cette déclaration vient d’être réglée par un autre paiement. Choisissez-en une autre.'
+        : hasAny
+          ? 'Toutes les déclarations de ce contribuable sont déjà réglées.'
+          : 'Ce contribuable n’a aucune déclaration enregistrée (onglet Declarations).';
     }
     if (!date) e.date = 'Saisissez la date.';
     else if (date > todayDateString()) e.date = 'La date ne peut pas être dans le futur.';
@@ -630,7 +1401,7 @@ const FillDeclarationCard: React.FC<{
               {label('dgi-decl-calcul', 'Déclaration')}
               <select
                 id="dgi-decl-calcul"
-                value={calcul?.id || ''}
+                value={calcul?.id || (chosenGone ? '__gone' : '')}
                 onChange={(e) => {
                   setCalculId(e.target.value);
                   clearErr('calcul');
@@ -643,14 +1414,26 @@ const FillDeclarationCard: React.FC<{
                 ) : mesCalculs.length === 0 ? (
                   <option value="">Aucune déclaration pour ce contribuable</option>
                 ) : (
-                  mesCalculs.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      Salaires du mois de {moisLabel(c.salairesMois)} {c.annee}
-                    </option>
-                  ))
+                  <>
+                    {chosenGone && (
+                      <option value="__gone" disabled>
+                        — Choisir une déclaration —
+                      </option>
+                    )}
+                    {mesCalculs.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        Salaires du mois de {moisLabel(c.salairesMois)} {c.annee}
+                      </option>
+                    ))}
+                  </>
                 )}
               </select>
-              {fieldError('calcul')}
+              {fieldError('calcul') ||
+                (chosenGone && (
+                  <p className="mt-1 text-[11px] text-danger">
+                    Cette déclaration vient d’être réglée par un autre paiement. Choisissez-en une autre.
+                  </p>
+                ))}
             </div>
 
             <div>

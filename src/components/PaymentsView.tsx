@@ -25,6 +25,7 @@ import { emitGlobalToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 import { localDateFromIsoTimestamp } from '../utils/date';
 import { OfficialReceiptModal } from './OfficialReceiptModal';
+import { DateRangePicker, DateRange } from './DateRangePicker';
 import {
   BankConfirmation,
   PaymentReceipt,
@@ -36,6 +37,23 @@ import { DeclarationReceiptModal } from './bank/DeclarationReceiptModal';
 import { noteReceipt, subscribeToNotesPerception } from '../services/notePerceptionService';
 import { PageHeader, Button, Badge, Panel, MetricStrip } from './ui';
 import { formatMoney } from '../utils/money';
+
+/**
+ * Normalise each ledger source to its local collection day (YYYY-MM-DD) so an
+ * inclusive range can be checked with plain string comparison — `paidAt` /
+ * `confirmedAt` are UTC instants, and slicing them raw would shift a boundary
+ * day by the UTC+2 offset.
+ */
+const counterDay = (p: Payment): string =>
+  p.paidAt
+    ? localDateFromIsoTimestamp(p.paidAt)
+    : p.paymentDate
+      ? /^\d{4}-\d{2}-\d{2}/.test(p.paymentDate)
+        ? p.paymentDate.slice(0, 10)
+        : ''
+      : '';
+const receiptDay = (c: PaymentReceipt): string =>
+  c.confirmedAt ? localDateFromIsoTimestamp(c.confirmedAt) : '';
 
 interface PaymentsViewProps {
   userRole: UserRole;
@@ -54,6 +72,11 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
   const noteReceipts = useMemo(() => sources.notesPerception.map(noteReceipt).filter((r): r is PaymentReceipt => !!r), [sources.notesPerception]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterType, setFilterType] = useState<string>('all');
+  /**
+   * Inclusive local-day range the whole view is scoped to. Null shows the full
+   * history. KPI cards and the ledger below both follow it.
+   */
+  const [dateRange, setDateRange] = useState<DateRange | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<Payment | null>(null);
   /**
    * Declaration payments the bank has confirmed. Each one is a receipt: a
@@ -164,27 +187,35 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
       .includes(searchLower);
   });
 
+  // Scope the whole view to the chosen date range. `filtered` already holds the
+  // search/type matches; the range narrows it by each record's local day, and
+  // the KPI cards recompute from the same scoped sets so every number on the
+  // screen answers the same question.
+  const inRange = (day: string) => !!day && day >= dateRange.from && day <= dateRange.to;
+  const scopedCounter = dateRange ? filtered.filter((p) => inRange(counterDay(p))) : filtered;
+  const scopedBank = dateRange ? filteredBank.filter((c) => inRange(receiptDay(c))) : filteredBank;
+  const scopedNotes = dateRange ? filteredNotes.filter((c) => inRange(receiptDay(c))) : filteredNotes;
+
+  const scopedValid = scopedCounter.filter((p) => !p.isVoided);
+  const scopedVoided = scopedCounter.filter((p) => p.isVoided).length;
+  const scopedBankCollectedUSD =
+    scopedBank.reduce((s, c) => s + (c.amountUSD || 0), 0) +
+    scopedNotes.reduce((s, c) => s + (c.amountUSD || 0), 0);
+  const scopedTotalCollectedUSD =
+    scopedValid.reduce((s, p) => s + (p.amountPaidUSD || 0), 0) + scopedBankCollectedUSD;
+  const scopedReceiptCount = scopedCounter.length + scopedBank.length + scopedNotes.length;
+
   /** One ledger, newest first: counter receipts, confirmed declarations and confirmed notes de perception. */
   type LedgerEntry =
     | { type: 'counter'; at: string; p: Payment }
     | { type: 'bank'; at: string; c: PaymentReceipt };
   const ledger: LedgerEntry[] = [
-    ...(filterType === 'declarations' || filterType === 'notes' ? [] : filtered).map(
+    ...(filterType === 'declarations' || filterType === 'notes' ? [] : scopedCounter).map(
       (p): LedgerEntry => ({ type: 'counter', at: String(p.paidAt || p.paymentDate || ''), p })
     ),
-    ...filteredBank.map((c): LedgerEntry => ({ type: 'bank', at: c.confirmedAt || '', c })),
-    ...filteredNotes.map((c): LedgerEntry => ({ type: 'bank', at: c.confirmedAt || '', c })),
+    ...scopedBank.map((c): LedgerEntry => ({ type: 'bank', at: c.confirmedAt || '', c })),
+    ...scopedNotes.map((c): LedgerEntry => ({ type: 'bank', at: c.confirmedAt || '', c })),
   ].sort((a, b) => b.at.localeCompare(a.at));
-
-  // Calculate totals (excluding voided receipts)
-  const validPayments = payments.filter((p) => !p.isVoided);
-  const voidedCount = payments.filter((p) => p.isVoided).length;
-  const bankCollectedUSD =
-    confirmations.reduce((sum, c) => sum + (c.amountUSD || 0), 0) +
-    noteReceipts.reduce((sum, c) => sum + (c.amountUSD || 0), 0);
-  const totalCollectedUSD =
-    validPayments.reduce((sum, p) => sum + (p.amountPaidUSD || 0), 0) + bankCollectedUSD;
-  const totalReceipts = payments.length + confirmations.length + noteReceipts.length;
 
   const renderBankRow = (c: PaymentReceipt) => (
     <tr key={`bank_${c.id}`} className="hover:bg-surface2/30 transition-premium">
@@ -311,24 +342,24 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
         }
       />
 
-      {/* Metric Strip (2 columns) */}
+      {/* Metric Strip (2 columns) — scoped to the selected date range. */}
       <MetricStrip
         columns={2}
         items={[
           {
             label: 'Total Collected (USD)',
-            value: `${formatMoney(totalCollectedUSD)}`,
-            trend: `${validPayments.length + confirmations.length + noteReceipts.length} valid receipts`,
+            value: `${formatMoney(scopedTotalCollectedUSD)}`,
+            trend: `${scopedValid.length + scopedBank.length + scopedNotes.length} valid receipts`,
             trendType: 'sage',
-            subline: 'Counter & bank-confirmed',
+            subline: dateRange ? 'Counter & bank-confirmed, in range' : 'Counter & bank-confirmed',
             icon: <DollarSign className="w-4 h-4 text-sage" />,
           },
           {
             label: 'Receipts Issued',
-            value: totalReceipts.toString(),
-            trend: voidedCount > 0 ? `${voidedCount} voided` : 'All cleared',
-            trendType: voidedCount > 0 ? 'danger' : 'sage',
-            subline: 'Strict sequential numbers',
+            value: scopedReceiptCount.toString(),
+            trend: scopedVoided > 0 ? `${scopedVoided} voided` : 'All cleared',
+            trendType: scopedVoided > 0 ? 'danger' : 'sage',
+            subline: dateRange ? 'Strict sequential numbers, in range' : 'Strict sequential numbers',
             icon: <ReceiptText className="w-4 h-4 text-accent" />,
           },
         ]}
@@ -337,20 +368,24 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
       {/* Panel with Search & Filter Bar and Table */}
       <Panel
         title="Revenue Collection Ledger"
-        subtitle={`Displaying ${ledger.length} of ${totalReceipts} issued receipts`}
+        subtitle={`Displaying ${ledger.length} of ${scopedReceiptCount} issued receipts${dateRange ? ' in the selected range' : ''}`}
         padding="none"
       >
         {/* Search and Filters Bar */}
         <div className="p-4 sm:p-5 border-b border-line bg-surface2/30 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              id="payment-search-input"
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-surface border border-line rounded-[10px] text-xs text-ink placeholder:text-muted focus:border-accent focus:outline-none transition-premium font-sans"
-            />
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                id="payment-search-input"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search receipts…"
+                className="w-full pl-9 pr-4 py-2 bg-surface border border-line rounded-[10px] text-xs text-ink placeholder:text-muted focus:border-accent focus:outline-none transition-premium font-sans"
+              />
+            </div>
+            <DateRangePicker value={dateRange} onChange={setDateRange} />
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -359,14 +394,14 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
               onChange={(e) => setFilterType(e.target.value)}
               className="px-3 py-2 text-xs rounded-[10px] border border-line bg-surface font-medium text-ink focus:border-accent focus:outline-none transition-premium font-sans"
             >
-              <option value="all">All Payments ({totalReceipts})</option>
-              <option value="declarations">Confirmed declarations ({confirmations.length})</option>
-              <option value="notes">Confirmed notes de perception ({noteReceipts.length})</option>
+              <option value="all">All Payments ({scopedReceiptCount})</option>
+              <option value="declarations">Confirmed declarations ({scopedBank.length})</option>
+              <option value="notes">Confirmed notes de perception ({scopedNotes.length})</option>
               <option value="full">Full Payments</option>
               <option value="partial">Partial Payments</option>
               <option value="offline">Recorded Offline</option>
-              {voidedCount > 0 && (
-                <option value="voided">Voided Receipts ({voidedCount})</option>
+              {scopedVoided > 0 && (
+                <option value="voided">Voided Receipts ({scopedVoided})</option>
               )}
             </select>
           </div>

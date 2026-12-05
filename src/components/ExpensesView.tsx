@@ -632,7 +632,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({ userRole }) => {
         className="mt-0"
         items={[
           { label: 'Monthly burn', value: money(metrics.monthlyBurn), subline: `${metrics.activeCount} active schedules`, icon: <Banknote className="w-4 h-4" /> },
-          { label: 'Overdue dues', value: String(metrics.overdue), trend: metrics.overdue > 0 ? 'Act now' : 'Clear', trendType: metrics.overdue > 0 ? 'danger' : 'sage', subline: 'Past next-due date', icon: <AlertTriangle className="w-4 h-4" /> },
+          { label: 'Overdue dues', value: String(metrics.overdue), trend: metrics.overdue > 0 ? 'Act now' : 'All clear', trendType: metrics.overdue > 0 ? 'danger' : 'sage', subline: 'Past next-due date', icon: <AlertTriangle className="w-4 h-4" /> },
           { label: 'Due within 7 days', value: String(metrics.dueSoon), subline: 'Prepare treasury float', icon: <Clock3 className="w-4 h-4" /> },
           { label: 'Paid this month', value: money(metrics.paidMTD), subline: 'Ledger-confirmed outflow', icon: <CheckCircle2 className="w-4 h-4" /> },
         ]}

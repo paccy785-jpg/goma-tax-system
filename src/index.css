@@ -1056,6 +1056,61 @@
   .kpi-icon, .kpi-trend, .kpi-value { box-shadow: none; text-shadow: none; filter: none; }
 }
 
+/* KPI cards, navy edition (screen only): the deep navy of the sidebar with
+   white figures, so the cards stand out from the cream page. The colour
+   tokens are re-scoped inside the card, so every label, figure, chip and icon
+   placed in it switches to its light counterpart; each card keeps its tone —
+   the bar on top, the glow in the corner and the icon. The report cards
+   (Rapports et règlements) keep their light finish, and print is unchanged. */
+@media screen {
+  .kpi-card:not(.kpi-report-card) {
+    --color-ink: oklch(97.5% 0.006 85);
+    --color-muted: oklch(80% 0.025 255);
+    --color-faint: oklch(70% 0.025 255);
+    --color-surface: oklch(32% 0.05 258);
+    --color-surface2: oklch(37% 0.05 258);
+    --color-line: oklch(42% 0.045 258);
+    --color-accent: oklch(72% 0.14 42);
+    --color-sage: oklch(78% 0.11 162);
+    --color-warn: oklch(83% 0.13 80);
+    --color-danger: oklch(73% 0.15 24);
+    --color-navy2: oklch(82% 0.06 250);
+    border: 1px solid oklch(40% 0.05 258);
+    background:
+      radial-gradient(ellipse at 100% 0%, color-mix(in oklch, var(--kpi-tone) 24%, transparent), transparent 62%),
+      linear-gradient(150deg, oklch(34% 0.058 258) 0%, oklch(26.5% 0.045 260) 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / .10),
+      inset 0 -1px 0 rgb(0 0 0 / .20),
+      0 4px 0 oklch(22% 0.04 260),
+      0 14px 24px -14px rgb(23 37 57 / .45),
+      0 22px 40px -28px rgb(23 37 57 / .35);
+  }
+  .kpi-card:not(.kpi-report-card)::before { border-color: rgb(255 255 255 / .07); }
+  .kpi-card:not(.kpi-report-card)::after { box-shadow: 0 2px 12px color-mix(in oklch, var(--kpi-tone) 55%, transparent); }
+  .kpi-card:not(.kpi-report-card) .kpi-icon {
+    border-color: rgb(255 255 255 / .14);
+    background: linear-gradient(145deg, rgb(255 255 255 / .13), rgb(255 255 255 / .04));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .16), 0 3px 0 rgb(0 0 0 / .28), 0 8px 14px -8px rgb(0 0 0 / .5);
+  }
+  .kpi-card:not(.kpi-report-card) .kpi-icon svg { filter: none; }
+  .kpi-card:not(.kpi-report-card) .kpi-value { text-shadow: 0 2px 12px rgb(0 0 0 / .28); }
+  .kpi-card:not(.kpi-report-card) .kpi-trend {
+    border-color: rgb(255 255 255 / .12);
+    box-shadow: none;
+    background-color: color-mix(in oklch, currentColor 16%, transparent);
+  }
+}
+@media screen and (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .kpi-card:not(.kpi-report-card):hover {
+    border-color: color-mix(in oklch, var(--kpi-tone) 45%, oklch(40% 0.05 258));
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / .12),
+      0 5px 0 oklch(22% 0.04 260),
+      0 22px 32px -15px rgb(23 37 57 / .5);
+  }
+}
+
 /* Screen-only data-table finish. Official printed forms keep their paper layout. */
 @media screen {
   .premium-table:not(:where(.pp-compact *)) {
@@ -1128,6 +1183,14 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .premium-table:not(:where(.pp-compact *)) > tbody > tr { transition: none; }
+  }
+}
+
+@media screen {
+  /* Every column separated — the declaration tables (IPR, TVA, IBP) read as a
+     printed form's grid, not a run of labels. */
+  .premium-table.premium-table--grid > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+    border-left: 1px solid var(--table-rule, var(--color-line));
   }
 }
 

@@ -11,6 +11,7 @@ import {
   onSnapshot,
   type Unsubscribe
 } from 'firebase/firestore';
+import { readShared } from './liveQuery';
 import { db, handleFirestoreError, OperationType } from '../firebase/config';
 import { detectReceiptSequenceGaps } from '../utils/receiptSequence';
 import { emitGlobalToast } from '../contexts/ToastContext';
@@ -53,7 +54,7 @@ function sortAnomalies(list: ReceiptAnomaly[]): ReceiptAnomaly[] {
  */
 export async function getReceiptAnomalies(): Promise<ReceiptAnomaly[]> {
   try {
-    const snapshot = await getDocs(collection(db, ANOMALIES_COLLECTION));
+    const snapshot = await readShared(ANOMALIES_COLLECTION, () => collection(db, ANOMALIES_COLLECTION));
     return sortAnomalies(snapshot.docs.map((d) => d.data() as ReceiptAnomaly));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, ANOMALIES_COLLECTION);

@@ -6,6 +6,7 @@ import {
   ShieldCheck, 
   Settings, 
   Users,
+  UsersRound,
   Wallet,
   Repeat2,
   ClipboardList,
@@ -16,6 +17,7 @@ import {
   ArrowLeftRight,
   BadgeCheck,
   IdCard,
+  Receipt,
   Bell,
   ChevronDown,
   X,
@@ -52,6 +54,12 @@ interface NavItemConfig {
   section: 'Workspace' | 'Administration';
   badge?: string;
   department?: 'hr' | 'finance';
+  /**
+   * Shown only by a portal that lists it in its own `items` (DGI). DPRNK,
+   * which passes no `items`, never shows it — there Payment History stays a
+   * subtab of Bank Agent.
+   */
+  listedOnly?: boolean;
 }
 
 interface DepartmentConfig {
@@ -68,15 +76,19 @@ const DEPARTMENTS: DepartmentConfig[] = [
 
 const ALL_NAV_ITEMS: NavItemConfig[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, section: 'Workspace' },
-  { id: 'announcements', label: 'Announcement Board', icon: Megaphone, section: 'Workspace', badge: 'Board' },
   { id: 'reception', label: 'Reception', icon: ClipboardList, section: 'Workspace', badge: 'Queue' },
   { id: 'businesses', label: 'Registration', icon: Users, section: 'Workspace' },
   { id: 'declarations', label: 'Declarations', icon: FileText, section: 'Workspace' },
   { id: 'taxpayer-profile', label: 'Tax Payer Profile', icon: IdCard, section: 'Workspace' },
-  { id: 'transfer', label: 'Transfer', icon: ArrowLeftRight, section: 'Workspace' },
-  { id: 'bank-agent', label: 'Accountant', icon: BadgeCheck, section: 'Workspace' },
   { id: 'note-perception', label: 'Note de Perception', icon: ScrollText, section: 'Workspace' },
+  { id: 'transfer', label: 'Property Transfer', icon: ArrowLeftRight, section: 'Workspace' },
+  { id: 'bank-agent', label: 'Accountant', icon: BadgeCheck, section: 'Workspace' },
+  // DGI only: its own tab, right below Accountant.
+  { id: 'payments', label: 'Payment History', icon: Receipt, section: 'Workspace', listedOnly: true },
   { id: 'notifications', label: 'Notifications', icon: Bell, section: 'Workspace' },
+  { id: 'announcements', label: 'Announcement Board', icon: Megaphone, section: 'Workspace', badge: 'Board' },
+  // Field Agents sits right below the Announcement Board in both portals.
+  { id: 'field-agents', label: 'Field Agents', icon: UsersRound, section: 'Workspace' },
   // Payment History is now a subtab of Bank Agent (Historique des paiements).
   { id: 'payroll', label: 'Payroll & Advances', icon: Wallet, section: 'Workspace', badge: 'HR', department: 'hr' },
   { id: 'expenses', label: 'Recurring Expenses', icon: Repeat2, section: 'Workspace', badge: 'Costs', department: 'finance' },
@@ -102,14 +114,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // A portal that passes its own `items` (DGI) also sets their order; without
   // it (DPRNK) the order is the one of ALL_NAV_ITEMS, unchanged.
   const visibleItems = ALL_NAV_ITEMS.filter(
-    (item) => activePermissions.includes(item.id) && (!items || items.includes(item.id))
+    (item) => activePermissions.includes(item.id) && (items ? items.includes(item.id) : !item.listedOnly)
   ).sort((a, b) => (items ? items.indexOf(a.id) - items.indexOf(b.id) : 0));
 
   // Department-owned modules render under their department group, not Workspace.
-  // Reception + Announcement Board are pinned right above the Departments section.
+  // Reception is pinned at the top; Departments sit below Workspace. In DPRNK
+  // the Announcement Board sits in Workspace right under Notifications; a
+  // portal that passes its own `items` (DGI) keeps it pinned under Reception.
   const receptionItem = visibleItems.find((item) => item.id === 'reception');
-  const announcementItem = visibleItems.find((item) => item.id === 'announcements');
-  const workspaceItems = visibleItems.filter((item) => item.section === 'Workspace' && !item.department && item.id !== 'reception' && item.id !== 'announcements');
+  const announcementItem = items ? visibleItems.find((item) => item.id === 'announcements') : undefined;
+  // DGI pins the Announcement Board under Reception; Field Agents follows it
+  // there as well, so the tab sits right below it in both portals.
+  const fieldAgentsItem = items ? visibleItems.find((item) => item.id === 'field-agents') : undefined;
+  const workspaceItems = visibleItems.filter(
+    (item) =>
+      item.section === 'Workspace' &&
+      !item.department &&
+      item.id !== 'reception' &&
+      item !== announcementItem &&
+      item !== fieldAgentsItem
+  );
   const adminItems = visibleItems.filter((item) => item.section === 'Administration');
   const departmentGroups = DEPARTMENTS.map((dept) => ({
     ...dept,
@@ -306,14 +330,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Navigation list */}
         <div className="flex-1 overflow-y-auto px-4 py-5 scrollbar-thin scrollbar-thumb-white/10">
-          {(receptionItem || announcementItem) && (
+          {(receptionItem || announcementItem || fieldAgentsItem) && (
             <div className="mb-6 space-y-1">
               {receptionItem && renderNavButton(receptionItem)}
               {announcementItem && renderNavButton(announcementItem)}
+              {fieldAgentsItem && renderNavButton(fieldAgentsItem)}
             </div>
           )}
-          {renderDepartments()}
           {renderNavGroup('Workspace', workspaceItems)}
+          {renderDepartments()}
           {renderNavGroup('Administration', adminItems)}
         </div>
 

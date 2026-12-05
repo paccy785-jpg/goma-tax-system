@@ -13,6 +13,7 @@ import {
   onSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
+import { readShared } from './liveQuery';
 import { db, handleFirestoreError, OperationType } from '../firebase/config';
 import { emitGlobalToast } from '../contexts/ToastContext';
 import {
@@ -243,7 +244,7 @@ function normalizeRecord(raw: any): ExpenseRecord {
 
 export async function getRecurringExpenses(): Promise<RecurringExpense[]> {
   try {
-    const snapshot = await getDocs(collection(db, SCHEDULES_COLLECTION));
+    const snapshot = await readShared(SCHEDULES_COLLECTION, () => collection(db, SCHEDULES_COLLECTION));
     const list = snapshot.docs.map((d) => normalizeSchedule({ id: d.id, ...d.data() }));
     list.sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate));
     return list;
@@ -255,7 +256,7 @@ export async function getRecurringExpenses(): Promise<RecurringExpense[]> {
 
 export async function getExpenseRecords(): Promise<ExpenseRecord[]> {
   try {
-    const snapshot = await getDocs(collection(db, RECORDS_COLLECTION));
+    const snapshot = await readShared(RECORDS_COLLECTION, () => collection(db, RECORDS_COLLECTION));
     const list = snapshot.docs.map((d) => normalizeRecord({ id: d.id, ...d.data() }));
     list.sort((a, b) => b.dueDate.localeCompare(a.dueDate));
     return list;

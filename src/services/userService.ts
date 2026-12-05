@@ -52,6 +52,7 @@ export const MODULE_CATALOG: ModuleItemConfig[] = [
   { id: 'expenses', label: 'Recurring Expenses', category: 'Finance & Controls', description: 'Repeating operating costs, due-date cadence & treasury payment ledger' },
   { id: 'reception', label: 'Reception', category: 'Operations', description: 'Front-desk visitor check-in, service queue & live waiting clocks' },
   { id: 'announcements', label: 'Announcement Board', category: 'Operations', description: 'Inter-department posts, issue threads & staff memos' },
+  { id: 'field-agents', label: 'Field Agents', category: 'Operations', description: 'Field duty roster: assigned officers, zones, contact and deployment status' },
   { id: 'cash-reconciliation', label: 'Cash Reconciliation', category: 'Finance & Controls', description: 'Cashier shift opening/closing, physical cash tally & treasury deposits' },
   { id: 'verify-receipt', label: 'Verify a Receipt', category: 'Finance & Controls', description: 'Public receipt authenticator with QR verification and anti-fraud checks' },
   { id: 'receipt-anomalies', label: 'Receipt Anomalies', category: 'Finance & Controls', description: 'Receipt sequence gaps, duplicates & missing serial alerts' },
@@ -76,6 +77,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     'dashboard',
     'reception',
     'announcements',
+    'field-agents',
     'businesses',
     'declarations',
     'taxpayer-profile',
@@ -102,6 +104,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     'dashboard',
     'reception',
     'announcements',
+    'field-agents',
     'businesses',
     'declarations',
     'taxpayer-profile',
@@ -125,6 +128,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
   Cashier: [
     'reception',
     'announcements',
+    'field-agents',
     'businesses',
     'taxpayer-profile',
     'bank-agent',
@@ -154,6 +158,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     'expenses',
     'reception',
     'announcements',
+    'field-agents',
   ],
 };
 
@@ -163,7 +168,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
 // matrix again.
 // 12 introduced the Nomenclatures des Impôts module, since moved into Settings
 // as a subtab; the version stays so saved matrices are read the same way.
-const ROLE_PERMISSIONS_SCHEMA_VERSION = 12;
+const ROLE_PERMISSIONS_SCHEMA_VERSION = 13;
 
 /**
  * The schema version each module was introduced at.
@@ -188,6 +193,7 @@ const MODULE_INTRO_VERSION: Record<string, number> = {
   'taxpayer-profile': 9,
   notifications: 10,
   'note-perception': 11,
+  'field-agents': 13,
 };
 
 const BACKFILL_MODULES: NavigationItem[] = [
@@ -201,6 +207,7 @@ const BACKFILL_MODULES: NavigationItem[] = [
   'taxpayer-profile',
   'notifications',
   'note-perception',
+  'field-agents',
 ];
 
 const normalizeRolePermissionRecord = (data: Record<string, unknown>): RolePermissionsMap => {

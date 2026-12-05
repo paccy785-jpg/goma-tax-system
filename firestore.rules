@@ -410,6 +410,69 @@ service cloud.firestore {
       allow read, write: if userDocActive();
     }
 
+    // ---- Public receipt pages ------------------------------------------
+    //
+    // What the QR code printed on every receipt opens: a public page showing
+    // that one receipt (src/services/publicReceiptService.ts; the page is a
+    // separate site, receipt-page/). Anyone holding the link may read that
+    // ONE document — `get` only: the collection can never be listed, and the
+    // id is 128 random bits, so a page cannot be found from a receipt number.
+    //
+    // An officer creates the page the first time the receipt is shown, in
+    // the same transaction as its index entry, and only for a receipt whose
+    // record exists (a bank confirmation, a settled note de perception, a
+    // counter payment, a DGI payment). Afterwards the only change allowed is
+    // marking it voided. Nothing is ever deleted.
+    function publicReceiptRecordExists(key) {
+      return (key.matches('^(foncier|locatif)_.+$')
+                && exists(/databases/$(database)/documents/bankConfirmations/$(key)))
+        || (key.matches('^notePerception_.+$')
+                && exists(/databases/$(database)/documents/notesPerception/$(key.replace('^notePerception_', ''))))
+        || (key.matches('^payment_.+$')
+                && exists(/databases/$(database)/documents/payments/$(key.replace('^payment_', ''))))
+        || (key.matches('^dgiPayment_.+$')
+                && exists(/databases/$(database)/documents/dgiDeclarations/$(key.replace('^dgiPayment_', ''))));
+    }
+    match /publicReceipts/{token} {
+      allow get: if token.size() >= 20;
+      allow list: if false;
+      allow create: if canUseApp()
+        && token.size() >= 20 && token.size() <= 64
+        && request.resource.data.keys().hasOnly(['v', 'portal', 'receiptKey', 'publishedAt', 'receiptNumber',
+             'numberLine', 'title', 'dateLine', 'office', 'statusLine', 'rows', 'amounts', 'note',
+             'voided', 'voidReason', 'voidedAt'])
+        && request.resource.data.receiptKey is string
+        && request.resource.data.receiptNumber is string
+        && request.resource.data.rows is list && request.resource.data.rows.size() <= 30
+        && request.resource.data.amounts is list && request.resource.data.amounts.size() <= 6
+        && request.resource.data.voided is bool
+        && existsAfter(/databases/$(database)/documents/publicReceiptIndex/$(request.resource.data.receiptKey))
+        && getAfter(/databases/$(database)/documents/publicReceiptIndex/$(request.resource.data.receiptKey)).data.token == token;
+      allow update: if canUseApp()
+        && resource.data.voided == false
+        && request.resource.data.voided == true
+        && onlyChanges(['voided', 'voidReason', 'voidedAt']);
+      allow delete: if false;
+    }
+    // Which page belongs to which receipt, so a receipt keeps one QR code.
+    match /publicReceiptIndex/{receiptKey} {
+      allow read: if canUseApp();
+      allow create: if canUseApp()
+        && request.resource.data.keys().hasOnly(['token', 'receiptNumber', 'createdAt', 'createdByUid'])
+        && request.resource.data.token is string
+        && request.resource.data.createdByUid == request.auth.uid
+        && publicReceiptRecordExists(receiptKey)
+        && existsAfter(/databases/$(database)/documents/publicReceipts/$(request.resource.data.token));
+      allow update, delete: if false;
+    }
+
+    // Field Agents register
+    match /fieldAgents/{agentId} {
+      allow read, write: if userDocMissing();
+      allow read, write: if userDocNoStatus();
+      allow read, write: if userDocActive();
+    }
+
     // Board Meeting Schedule
     match /scheduleEvents/{eventId} {
       allow read, write: if userDocMissing();
@@ -559,9 +622,10 @@ service cloud.firestore {
 
     // Remote printing on the T6 terminal (see src/services/printService.ts).
     // A T6 running the "T6 Print Station" app signs in with an officer account
-    // and registers itself here, refreshing lastSeenAt.
+    // and registers itself here, refreshing lastSeenAt. DPRNK only: the DGI
+    // portal has its own print stations in its own database.
     match /printStations/{stationId} {
-      allow read: if canUseApp() || isDgiOfficer();
+      allow read: if canUseApp();
       allow create, update: if canUseApp();
       allow delete: if isAdmin();
     }
@@ -569,8 +633,8 @@ service cloud.firestore {
     // it, as pending; the T6 then only moves it along (printing → printed, or
     // failed with the reason). A job is never rewritten or deleted.
     match /printJobs/{jobId} {
-      allow read: if canUseApp() || isDgiOfficer();
-      allow create: if (canUseApp() || isDgiOfficer())
+      allow read: if canUseApp();
+      allow create: if canUseApp()
         && request.resource.data.status == 'pending'
         && request.resource.data.createdByUid == request.auth.uid;
       allow update: if canUseApp()

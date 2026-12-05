@@ -10,6 +10,7 @@ import {
   onSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
+import { readShared } from './liveQuery';
 import { db, handleFirestoreError, OperationType } from '../firebase/config';
 import { emitGlobalToast } from '../contexts/ToastContext';
 import {
@@ -143,7 +144,7 @@ function normalizeEntry(raw: any): ReceptionEntry {
 
 export async function getReceptionQueue(): Promise<ReceptionEntry[]> {
   try {
-    const snapshot = await getDocs(collection(db, COLLECTION));
+    const snapshot = await readShared(COLLECTION, () => collection(db, COLLECTION));
     return snapshot.docs.map((d) => normalizeEntry({ id: d.id, ...d.data() }));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, COLLECTION);

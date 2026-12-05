@@ -11,6 +11,7 @@ import {
   deleteField,
   Unsubscribe,
 } from 'firebase/firestore';
+import { listenCollection, docsByIdDesc } from './liveQuery';
 import { db } from '../firebase/config';
 import { RentalLease, UserRole } from '../types';
 import { logAuditEvent } from './dbService';
@@ -51,8 +52,14 @@ export function subscribeToLeases(
     orderBy(documentId(), 'desc'),
     ...(limitCount === null ? [] : [limit(limitCount)])
   );
-  return onSnapshot(
-    q,
+  return listenCollection(
+    {
+      key: PROPERTY_LEASES_COLLECTION,
+      shared: limitCount === null,
+      sharedQuery: () => collection(db, PROPERTY_LEASES_COLLECTION),
+      directQuery: () => q,
+      order: docsByIdDesc,
+    },
     (snapshot) => {
       onData(snapshot.docs.map((d) => ({ ...(d.data() as RentalLease), id: d.id })));
     },

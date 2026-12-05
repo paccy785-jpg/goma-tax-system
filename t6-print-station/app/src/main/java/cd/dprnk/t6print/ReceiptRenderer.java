@@ -65,6 +65,26 @@ public final class ReceiptRenderer {
                     });
                     break;
                 }
+                case "qr": {
+                    // The receipt's public link as a QR code, centred, about
+                    // 60% of the paper width. If it cannot be encoded, the
+                    // link is printed as text instead.
+                    final com.google.zxing.common.BitMatrix code = QrDrawer.encode(l.text);
+                    if (code == null) {
+                        TextPaint tp = paint(regular, normal);
+                        blocks.add(textBlock(l.text, tp, Layout.Alignment.ALIGN_CENTER, contentW, margin, gap / 2));
+                        break;
+                    }
+                    final int box = Math.round(widthDots * 0.6f);
+                    final int drawn = QrDrawer.drawnSize(code, box);
+                    blocks.add(new Block() {
+                        public int height() { return drawn + gap; }
+                        public void draw(Canvas c, int top) {
+                            QrDrawer.draw(c, code, (widthDots - drawn) / 2, top + gap / 2, drawn);
+                        }
+                    });
+                    break;
+                }
                 case "space":
                     blocks.add(new Block() {
                         public int height() { return Math.round(normal); }

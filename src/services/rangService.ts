@@ -7,6 +7,7 @@ import {
   setDoc,
   Unsubscribe,
 } from 'firebase/firestore';
+import { readShared } from './liveQuery';
 import { db } from '../firebase/config';
 import { RangEntry, UserRole } from '../types';
 import { logAuditEvent } from './dbService';
@@ -34,7 +35,7 @@ function byRangNumber(a: RangEntry, b: RangEntry): number {
 }
 
 export async function getRangs(): Promise<RangEntry[]> {
-  const snapshot = await getDocs(collection(db, RANGS_COLLECTION));
+  const snapshot = await readShared(RANGS_COLLECTION, () => collection(db, RANGS_COLLECTION));
   return snapshot.docs
     .map((d) => ({ id: d.id, ...(d.data() as Omit<RangEntry, 'id'>) }))
     .sort(byRangNumber);
@@ -76,7 +77,7 @@ export async function saveRang(
     throw new Error('Designation is required.');
   }
 
-  const existing = await getDocs(collection(db, RANGS_COLLECTION));
+  const existing = await readShared(RANGS_COLLECTION, () => collection(db, RANGS_COLLECTION));
   const isEdit = existing.docs.some((d) => d.id === id);
   const previous = isEdit
     ? (existing.docs.find((d) => d.id === id)!.data() as Omit<RangEntry, 'id'>)

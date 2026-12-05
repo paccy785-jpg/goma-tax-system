@@ -53,19 +53,78 @@ export function hasPaymentForCalcul(
   return declarations.some((d) => !!d.calculId && d.calculId === calculId);
 }
 
+/** The parts of a calculation needed to match it with its payments. */
+export interface DgiCalculMatchLike {
+  id: string;
+  contribuableId?: string;
+  createdAt?: string;
+}
+
+/** The parts of a payment needed to match it with its calculation. */
+export interface DgiPaymentMatchLike extends DgiDeclarationLinkLike {
+  contribuableId?: string;
+}
+
+/** A taxpayer's most recent calculation (by createdAt), or undefined. */
+export function latestCalculOf<T extends DgiCalculMatchLike>(calculs: T[], contribuableId?: string): T | undefined {
+  let latest: T | undefined;
+  for (const c of calculs) {
+    if (c.contribuableId !== contribuableId) continue;
+    if (!latest || (c.createdAt || '').localeCompare(latest.createdAt || '') > 0) latest = c;
+  }
+  return latest;
+}
+
 /**
- * The calculations of a taxpayer that no payment has settled yet.
+ * The calculations settled by payments saved before payments were linked to
+ * their calculation (no calculId). Such a payment stands for its taxpayer's
+ * most recent calculation — the same rule its Montant payé follows — so that
+ * calculation is settled too, and must not be offered for payment again.
+ */
+export function legacySettledCalculIds(
+  calculs: DgiCalculMatchLike[],
+  declarations: DgiPaymentMatchLike[]
+): Set<string> {
+  const ids = new Set<string>();
+  for (const d of declarations) {
+    if (d.calculId) continue;
+    const latest = latestCalculOf(calculs, d.contribuableId);
+    if (latest) ids.add(latest.id);
+  }
+  return ids;
+}
+
+/**
+ * The calculations that no payment has settled yet.
  *
  * A calculation is settled by one payment: the payment always stands for the
  * whole "Impôt total dû", so settling the same one twice would collect the
- * tax twice and count it twice in every total.
+ * tax twice and count it twice in every total. A payment without a calculId
+ * (saved before the link existed) settles its taxpayer's latest calculation.
  */
-export function unsettledCalculs<T extends { id: string }>(
+export function unsettledCalculs<T extends DgiCalculMatchLike>(
   calculs: T[],
-  declarations: DgiDeclarationLinkLike[]
+  declarations: DgiPaymentMatchLike[]
 ): T[] {
   const settled = new Set(
     declarations.map((d) => d.calculId).filter((id): id is string => !!id)
   );
-  return calculs.filter((c) => !settled.has(c.id));
+  const legacy = legacySettledCalculIds(calculs, declarations);
+  return calculs.filter((c) => !settled.has(c.id) && !legacy.has(c.id));
+}
+
+/**
+ * The payments that settle one calculation: those linked to it, and — when it
+ * is its taxpayer's latest calculation — the payments saved before the link
+ * existed. A document about one period shows only that period's payments.
+ */
+export function paymentsForCalcul<T extends DgiPaymentMatchLike>(
+  calcul: DgiCalculMatchLike,
+  calculs: DgiCalculMatchLike[],
+  declarations: T[]
+): T[] {
+  const isLatest = latestCalculOf(calculs, calcul.contribuableId)?.id === calcul.id;
+  return declarations.filter(
+    (d) => d.calculId === calcul.id || (!d.calculId && isLatest && d.contribuableId === calcul.contribuableId)
+  );
 }

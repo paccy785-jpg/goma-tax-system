@@ -44,6 +44,7 @@ import { RentalLease } from '../types';
 import { useToast } from '../contexts/ToastContext';
 import { Button, Panel, MetricStrip, EmptyState, TableSkeleton } from './ui';
 import { CalculImpotModal } from './declarations/CalculImpotModal';
+import { foncierStanding, rentalStanding } from '../utils/declarationStanding';
 import { usd } from './registry/registryBits';
 
 interface DeclarationsViewProps {
@@ -355,78 +356,46 @@ export const DeclarationsView: React.FC<DeclarationsViewProps> = ({ userRole }) 
   const summary = useMemo(() => summarizeDeclarations(rows), [rows]);
 
   /**
-   * Declaration standing, driven by the saved Calculs d'impôts.
-   *
-   * A contributor has declared once at least one calculation is saved in
-   * their name — several calculations for one person still count once.
-   *   - Declared: distinct bailleurs and locataires with a saved calculation.
-   *   - Not declared: taxpayers on the roll with no calculation in their name.
-   * A bailleur is matched to the roll by taxpayer id; a locataire is not a
-   * taxpayer on the roll, so they count as declared but never as missing.
+   * Declaration standing for the subtab on screen, driven by its own saved
+   * Calculs d'impôts: rental calculations on "Impôts locatifs", property
+   * calculations on "Impôts fonciers" (see utils/declarationStanding).
    */
   const standing = useMemo(() => {
-    const declaredKeys = new Set<string>();
-    const declaredRollIds = new Set<string>();
-    let locataires = 0;
-    calculations.forEach((c) => {
-      if (!c.contribuableName) return;
-      const key =
-        c.contribuableType === 'bailleur'
-          ? `bailleur:${c.contribuableRefId}`
-          : `locataire:${c.contribuableRefId}:${c.contribuableName.trim().toLowerCase()}`;
-      if (declaredKeys.has(key)) return;
-      declaredKeys.add(key);
-      if (c.contribuableType === 'bailleur') declaredRollIds.add(c.contribuableRefId);
-      else locataires += 1;
-    });
-
     const rollIds = new Set(rows.map((r) => r.businessId || r.id));
-    const declaredOnRoll = [...declaredRollIds].filter((id) => rollIds.has(id)).length;
-    const total = rollIds.size;
-    return {
-      declared: declaredKeys.size,
-      locataires,
-      notDeclared: Math.max(0, total - declaredOnRoll),
-      rate: total > 0 ? Math.round((declaredOnRoll / total) * 100) : 0,
-    };
-  }, [calculations, rows]);
+    return subTab === 'fonciers' ? foncierStanding(foncierCalcs, rollIds) : rentalStanding(calculations, rollIds);
+  }, [subTab, calculations, foncierCalcs, rows]);
 
+
+  // Search by taxpayer name or NIF — filters both subtabs. It sits inside the
+  // "Calcul d'impôts" table, right below the KPI cards, as on Registration.
+  const searchBar = (
+    <div className="p-4 sm:p-5 border-b border-line bg-surface2/30">
+      <div className="relative max-w-md">
+        <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="search"
+          value={taxpayerQuery}
+          onChange={(e) => setTaxpayerQuery(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && setTaxpayerQuery('')}
+          aria-label="Rechercher un bailleur ou un locataire par nom ou NIF"
+          className="w-full pl-9 pr-9 py-2 bg-surface border border-line rounded-[10px] text-xs text-ink placeholder:text-muted focus:border-accent focus:outline-none transition-premium font-sans"
+        />
+        {searching && (
+          <button
+            type="button"
+            onClick={() => setTaxpayerQuery('')}
+            aria-label="Effacer la recherche"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted hover:text-ink hover:bg-surface2 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <>
-      {/* Search by taxpayer name or NIF — filters both subtabs. */}
-      <div className="mb-4 max-w-xl">
-        <div className="relative">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
-          <input
-            type="search"
-            value={taxpayerQuery}
-            onChange={(e) => setTaxpayerQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && setTaxpayerQuery('')}
-            aria-label="Rechercher un bailleur ou un locataire par nom ou NIF"
-            className="w-full h-11 pl-10 pr-10 rounded-[12px] border border-line bg-surface text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none transition-premium font-sans shadow-xs"
-          />
-          {searching && (
-            <button
-              type="button"
-              onClick={() => setTaxpayerQuery('')}
-              aria-label="Effacer la recherche"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted hover:text-ink hover:bg-surface2 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-        {searching && (
-          <p className="text-[12px] text-muted mt-1.5">
-            {subTab === 'locatifs'
-              ? `${shownCalcs.length} calcul${shownCalcs.length === 1 ? '' : 's'} locatif${shownCalcs.length === 1 ? '' : 's'}`
-              : `${shownFoncier.length} calcul${shownFoncier.length === 1 ? '' : 's'} foncier${shownFoncier.length === 1 ? '' : 's'}`}{' '}
-            pour « {taxpayerQuery.trim()} »
-          </p>
-        )}
-      </div>
-
       <div className="mb-6">
         <DeclarationsSubTabs active={subTab} onChange={setSubTab} />
       </div>
@@ -485,6 +454,7 @@ export const DeclarationsView: React.FC<DeclarationsViewProps> = ({ userRole }) 
         }
         padding="none"
       >
+        {searchBar}
         {calcLoading ? (
           <TableSkeleton rows={4} cols={8} />
         ) : shownCalcs.length === 0 && searching ? (
@@ -537,6 +507,7 @@ export const DeclarationsView: React.FC<DeclarationsViewProps> = ({ userRole }) 
           }
           padding="none"
         >
+          {searchBar}
           {foncierLoading ? (
             <TableSkeleton rows={4} cols={12} />
           ) : shownFoncier.length === 0 && searching ? (

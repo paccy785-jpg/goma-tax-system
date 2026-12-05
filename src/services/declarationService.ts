@@ -11,6 +11,7 @@ import {
   setDoc,
   type Unsubscribe,
 } from 'firebase/firestore';
+import { readShared } from './liveQuery';
 import { db, handleFirestoreError, OperationType } from '../firebase/config';
 import {
   Assessment,
@@ -452,7 +453,7 @@ export function subscribeToRevenueDeclarations(
 export async function getRevenueDeclarations(): Promise<RevenueDeclaration[]> {
   const path = 'declarations';
   try {
-    const snapshot = await getDocs(collection(db, 'declarations'));
+    const snapshot = await readShared('declarations', () => collection(db, 'declarations'));
     return snapshot.docs.map((d) => d.data() as RevenueDeclaration);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);

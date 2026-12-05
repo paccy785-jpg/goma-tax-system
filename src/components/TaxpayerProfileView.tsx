@@ -36,6 +36,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { DeclarationAdmin, frIsoDay, subscribeToDeclarationAdmin } from '../services/declarationAdminService';
 import { useToast } from '../contexts/ToastContext';
 import { issueCpfDocumentCode } from '../services/declarationDocumentCode';
+import { localDateFromIsoTimestamp } from '../utils/date';
 
 /**
  * The smallest a printed declaration is ever scaled to fit its one portrait
@@ -259,6 +260,24 @@ export const TaxpayerProfileView: React.FC<{ userRole: UserRole }> = () => {
   const isFoncierDoc = declType === 'foncier';
   /** The Impôt locatif print document. */
   const isLocatifDoc = declType === 'locatif';
+
+  /**
+   * The date printed on "Fait à …… le": the day the declaration on this
+   * document was made — the save date of its calculation (the most recent one
+   * when the document lists several), dd/mm/yyyy. A foncier document follows
+   * the foncier calculations, a locatif document the locatif ones. With no
+   * declaration saved, the date stays blank, to be written by hand.
+   */
+  const declarationDate = useMemo(() => {
+    const dates = [
+      ...(showFoncierTables ? myFonciers.map((c) => c.createdAt) : []),
+      ...(showLocatifTables ? myLocatifs.map((c) => c.createdAt) : []),
+    ].filter(Boolean);
+    if (dates.length === 0) return '';
+    const latest = dates.reduce((a, b) => (new Date(b).getTime() > new Date(a).getTime() ? b : a));
+    const day = localDateFromIsoTimestamp(latest);
+    return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.split('-').reverse().join('/') : '';
+  }, [showFoncierTables, showLocatifTables, myFonciers, myLocatifs]);
 
   /**
    * Payments the bank has confirmed for the calculations on this document —
@@ -1124,15 +1143,20 @@ export const TaxpayerProfileView: React.FC<{ userRole: UserRole }> = () => {
             {isFoncierDoc ? 'Sceau de l’entreprise' : 'Sceau de l’entreprise et signature'}
           </span>
           <div className="pp-sign-center">
+            {/* The place fills itself in with Goma; the date with the day this
+                declaration was made (see declarationDate). */}
             <div className="text-xs font-semibold text-ink whitespace-nowrap">
-              Fait à .....................................le......./........./20.
+              {declarationDate ? (
+                <>
+                  <span>Fait à Goma, le</span>{' '}
+                  <span data-no-i18n>{declarationDate}</span>
+                </>
+              ) : (
+                'Fait à Goma, le......./........./20.'
+              )}
             </div>
+            {/* Left blank under the label: the signatory writes their own name and title. */}
             <div className="text-xs font-semibold text-ink whitespace-nowrap mt-2">Nom et qualité du signataire</div>
-            {/* The taxpayer's name, filled in from the Identification du redevable
-                table (Noms ou dénomination sociale), right under the label. */}
-            {selected.businessName?.trim() && (
-              <div className="text-xs font-bold text-ink whitespace-nowrap mt-1">{selected.businessName.trim()}</div>
-            )}
           </div>
           {/* Foncier document: the signature on the right edge, on the "Fait à" line. */}
           {isFoncierDoc && (

@@ -1,4 +1,5 @@
 import { collection, doc, onSnapshot, query, runTransaction, Unsubscribe } from 'firebase/firestore';
+import { listenShared } from './liveQuery';
 import { db } from '../firebase/config';
 import { UserRole } from '../types';
 import { logAuditEvent } from './dbService';
@@ -105,8 +106,9 @@ export function subscribeToDeclarationAdmin(
   onData: (rows: DeclarationAdmin[]) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
-  return onSnapshot(
-    query(collection(db, DECLARATION_ADMIN_COLLECTION)),
+  return listenShared(
+    DECLARATION_ADMIN_COLLECTION,
+    () => collection(db, DECLARATION_ADMIN_COLLECTION),
     (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as DeclarationAdmin), id: d.id }))),
     (err) => {
       console.warn('[DeclarationAdmin] Listener error:', err);

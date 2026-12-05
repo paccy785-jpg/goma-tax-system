@@ -326,7 +326,7 @@ export const BoardScheduleView: React.FC<BoardScheduleViewProps> = ({ userRole }
         items={[
           { label: 'Meetings ahead', value: String(metrics.upcomingMeetings), subline: 'Scheduled, not yet held', icon: <Handshake className="w-4 h-4" /> },
           { label: 'Deadlines pending', value: String(metrics.pendingDeadlines), subline: 'Reports due', icon: <Hourglass className="w-4 h-4" /> },
-          { label: 'Overdue', value: String(metrics.overdue), trend: metrics.overdue > 0 ? 'Act now' : 'Clear', trendType: metrics.overdue > 0 ? 'danger' : 'sage', subline: 'Past date, still open', icon: <AlertTriangle className="w-4 h-4" /> },
+          { label: 'Overdue', value: String(metrics.overdue), trend: metrics.overdue > 0 ? 'Act now' : 'All clear', trendType: metrics.overdue > 0 ? 'danger' : 'sage', subline: 'Past date, still open', icon: <AlertTriangle className="w-4 h-4" /> },
           { label: 'Closed this month', value: String(metrics.doneThisMonth), subline: 'Meetings held + reports filed', icon: <CheckCircle2 className="w-4 h-4" /> },
         ]}
       />

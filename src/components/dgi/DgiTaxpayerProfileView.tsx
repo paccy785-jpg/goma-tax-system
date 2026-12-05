@@ -1,20 +1,70 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Printer } from 'lucide-react';
+import { FileText, Landmark, Percent, Printer, Store } from 'lucide-react';
 import { Button, PageHeader } from '../ui';
 import { TaxpayerSearch } from '../transfer/TaxpayerSearch';
 import { subscribeToBusinesses } from '../../services/dbService';
 import { moisLabel, subscribeToDgiCalculsImpot, type DgiCalculImpot } from '../../services/dgiCalculImpotService';
 import { impotTotalDuOf, subscribeToDgiDeclarations, type DgiDeclaration } from '../../services/dgiDeclarationService';
 import { formatMontant } from './DgiCalculImpotView';
+import {
+  CALCUL_DE_L_IMPOT,
+  DEDUCTIONS_TAXE_SUR,
+  OPERATIONS_REALISEES,
+  PRESTATIONS_NON_ETABLIS,
+  REGULATIONS,
+} from './DgiTvaView';
+import { A_DEDUIRE_DETAILS, IBP_FIGURES, IMPOT_DU_DETAILS, RESULTAT_DETAILS } from './DgiIbpView';
+import { DGI_IBP_MODES_PAIEMENT } from '../../services/dgiIbpService';
+import { TAUX_PAR_NATURE } from './DgiIbpPetitesView';
+import {
+  DGI_IBP_PETITES_NATURES,
+  subscribeToDgiIbpPetitesDeclarations,
+  type DgiIbpPetiteDeclaration,
+} from '../../services/dgiIbpPetitesService';
+import { DGI_MODES_PAIEMENT } from '../../services/dgiDeclarationService';
+import {
+  subscribeToDgiTvaDeclarations,
+  subscribeToDgiTvaPaiements,
+  type DgiTvaDeclaration,
+  type DgiTvaLigne,
+  type DgiTvaPaiement,
+} from '../../services/dgiTvaService';
+import {
+  subscribeToDgiIbpDeclarations,
+  subscribeToDgiIbpPaiements,
+  type DgiIbpDeclaration,
+  type DgiIbpPaiement,
+} from '../../services/dgiIbpService';
+import { figureText, tvaPeriodeLabel } from './DgiTvaIbpPaymentCards';
 import { printOnePage } from '../../utils/printOnePage';
 import { DepartementFinancesSeal } from '../DepartementFinancesSeal';
+import { paymentsForCalcul } from '../../utils/dgiRecords';
 import type { Business } from '../../types';
 
-/** The button that opens the document. */
+/** The full title of the document: the compact "IPR" button's tooltip. */
 const DOC_TITLE = 'IMPÔTS PROFESSIONNEL ET EXCEPTIONNEL SUR LES RÉMUNÉRATIONS';
 
 /** The title printed on the document itself. */
 const DOC_HEADING = 'DECLARATION MENSUELLE DES IMPÔTS PROFESSIONNEL ET EXCEPTIONNEL SUR LES RÉMUNÉRATIONS';
+
+/** The title of the blank TVA declaration, as printed on the document. */
+const TVA_DOC_HEADING = 'DECLARATION DE LA TAXE SUR LA VALEUR AJOUTEE';
+
+/** The full title of the IBP declaration: the compact "IBP" button's tooltip. */
+const IBP_DOC_TITLE = 'IMPÔT SUR LES BENEFICES ET PROFITS A CHARGE DES GRANDES ET MOYENNES ENTREPRISES';
+
+/** The title of the blank IBP declaration, as printed on the document. */
+const IBP_DOC_HEADING =
+  'DECLARATION DE L’IMPÔT SUR LES BENEFICES ET PROFITS A CHARGE DES GRANDES ET MOYENNES ENTREPRISES';
+
+/** The title of the IBP-PE declaration: its button's tooltip and the document's heading. */
+const IBP_PE_DOC_TITLE = 'DECLARATION DE IBP A CHARGE DES PETITES ENTREPRISES';
+
+/** The documents of this tab, each filled for the taxpayer searched. */
+type DocKind = 'iper' | 'tva' | 'ibp' | 'ibpPe';
+
+/** The PDF's title, before the taxpayer's name. */
+const DOC_PRINT_TITLES: Record<DocKind, string> = { iper: 'IPER', tva: 'TVA', ibp: 'IBP', ibpPe: 'IBP-PE' };
 
 /** Width the document is laid out at, on screen and in the PDF. */
 const LAYOUT_W = 860;
@@ -28,70 +78,133 @@ const v = (x?: string | number | null) => (x === undefined || x === null || Stri
 /**
  * The Tax Payer Profile tab of the DGI portal: a search of the registered
  * taxpayers (the field carries no placeholder or hint text), the "Imprimer le
- * PDF" button, and the "IMPÔTS PROFESSIONNEL ET EXCEPTIONNEL SUR LES
- * RÉMUNÉRATIONS" button that opens that document for the taxpayer searched:
- *   I)   Identification du redevable — from the taxpayer's enrolment;
- *   II)  Déclaration — their Calcul d'impôt (Declarations tab);
- *   III) Partie comptable — their declarations filled in on the Accountant tab.
+ * PDF" button, and one compact button per declaration — its short code, its
+ * full title on hover. Every document is filled for the taxpayer searched,
+ * from the records the app already holds — nothing is written by hand:
+ *   IPR    — the Calcul d'impôt (Declarations tab) and its payment (Accountant);
+ *   TVA    — the TVA declaration of a month and its payment;
+ *   IBP    — the IBP declaration (grandes et moyennes entreprises) of a year
+ *            and its payment;
+ *   IBP-PE — the IBP-PE declaration (petites entreprises) of a year.
+ * Each opens on the taxpayer's latest declaration of that tax; a "Déclaration"
+ * picker chooses another period. Section I (Identification du redevable),
+ * Service and Numéro de dépôt come from the taxpayer's enrolment.
  */
 export const DgiTaxpayerProfileView: React.FC = () => {
   const [taxpayers, setTaxpayers] = useState<Business[]>([]);
   const [calculs, setCalculs] = useState<DgiCalculImpot[]>([]);
   const [comptable, setComptable] = useState<DgiDeclaration[]>([]);
+  const [tvaDecls, setTvaDecls] = useState<DgiTvaDeclaration[]>([]);
+  const [tvaPaiements, setTvaPaiements] = useState<DgiTvaPaiement[]>([]);
+  const [ibpDecls, setIbpDecls] = useState<DgiIbpDeclaration[]>([]);
+  const [ibpPaiements, setIbpPaiements] = useState<DgiIbpPaiement[]>([]);
+  const [ibpPeDecls, setIbpPeDecls] = useState<DgiIbpPetiteDeclaration[]>([]);
   const [selected, setSelected] = useState<Business | null>(null);
-  const [showDoc, setShowDoc] = useState(false);
-  const [calculId, setCalculId] = useState('');
+  /** The document on screen — each filled for the taxpayer chosen — or none. */
+  const [doc, setDoc] = useState<DocKind | null>(null);
+  /** The declaration chosen in each document ('' = the most recent). */
+  const [chosen, setChosen] = useState<Record<DocKind, string>>({ iper: '', tva: '', ibp: '', ibpPe: '' });
   const [searchError, setSearchError] = useState('');
   const [printPending, setPrintPending] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
 
-  // Live: the registered taxpayers, their calculs d'impôt and accountant declarations.
+  // Live: the registered taxpayers, and every declaration and payment the
+  // documents are filled from (one shared listener per collection).
   useEffect(() => subscribeToBusinesses((b) => setTaxpayers(b || [])), []);
   useEffect(() => subscribeToDgiCalculsImpot(setCalculs), []);
   useEffect(() => subscribeToDgiDeclarations(setComptable), []);
+  useEffect(() => subscribeToDgiTvaDeclarations(setTvaDecls), []);
+  useEffect(() => subscribeToDgiTvaPaiements(setTvaPaiements), []);
+  useEffect(() => subscribeToDgiIbpDeclarations(setIbpDecls), []);
+  useEffect(() => subscribeToDgiIbpPaiements(setIbpPaiements), []);
+  useEffect(() => subscribeToDgiIbpPetitesDeclarations(setIbpPeDecls), []);
 
-  // The taxpayer's own records, newest first (both lists arrive newest first).
-  const mesCalculs = useMemo(
-    () => (selected ? calculs.filter((c) => c.contribuableId === selected.id) : []),
-    [calculs, selected],
-  );
-  const mesComptables = useMemo(
-    () => (selected ? comptable.filter((d) => d.contribuableId === selected.id) : []),
-    [comptable, selected],
-  );
-  // The declaration shown: the one chosen, else the most recent.
-  const calcul = mesCalculs.find((c) => c.id === calculId) || mesCalculs[0] || null;
+  // The taxpayer's own records, newest first (every list arrives newest first).
+  const mine = <T extends { contribuableId: string }>(rows: T[]) =>
+    selected ? rows.filter((r) => r.contribuableId === selected.id) : [];
+  const mesCalculs = useMemo(() => mine(calculs), [calculs, selected]);
+  const mesComptables = useMemo(() => mine(comptable), [comptable, selected]);
+  const mesTva = useMemo(() => mine(tvaDecls), [tvaDecls, selected]);
+  const mesIbp = useMemo(() => mine(ibpDecls), [ibpDecls, selected]);
+  const mesIbpPe = useMemo(() => mine(ibpPeDecls), [ibpPeDecls, selected]);
+
+  // The declaration shown in each document: the one chosen, else the most recent.
+  const pick = <T extends { id: string }>(rows: T[], kind: DocKind) =>
+    rows.find((r) => r.id === chosen[kind]) || rows[0] || null;
+  const calcul = pick(mesCalculs, 'iper');
+  const tva = pick(mesTva, 'tva');
+  const ibp = pick(mesIbp, 'ibp');
+  const ibpPe = pick(mesIbpPe, 'ibpPe');
+  // The payment of that declaration (the Accountant tab) — of that declaration
+  // only, so a document never carries another period's payment.
+  const tvaPaiement = tva ? tvaPaiements.find((p) => p.declarationId === tva.id) || null : null;
+  const ibpPaiement = ibp ? ibpPaiements.find((p) => p.declarationId === ibp.id) || null : null;
+
+  /** The periods offered by the "Déclaration" picker of the document on screen. */
+  const periods: { id: string; label: string }[] =
+    doc === 'iper'
+      ? mesCalculs.map((c) => ({ id: c.id, label: `${moisLabel(c.salairesMois)} ${c.annee}` }))
+      : doc === 'tva'
+        ? mesTva.map((d) => ({ id: d.id, label: tvaPeriodeLabel(d.periode) }))
+        : doc === 'ibp'
+          ? mesIbp.map((d) => ({ id: d.id, label: `Année ${d.annee}` }))
+          : doc === 'ibpPe'
+            ? mesIbpPe.map((d) => ({ id: d.id, label: d.annee ? `Année ${d.annee}` : `Déclaration du ${frDay(d.createdAt?.slice(0, 10))}` }))
+            : [];
+  const shownId = doc === 'iper' ? calcul?.id : doc === 'tva' ? tva?.id : doc === 'ibp' ? ibp?.id : ibpPe?.id;
 
   const choose = (b: Business | null) => {
     setSelected(b);
-    setCalculId('');
+    setChosen({ iper: '', tva: '', ibp: '', ibpPe: '' });
     setSearchError('');
-    if (!b) setShowDoc(false);
+    // Every document belongs to a taxpayer: close it when none is chosen.
+    if (!b) setDoc(null);
   };
 
-  const openDoc = () => {
+  // Each button opens its document for the taxpayer searched.
+  const openDoc = (kind: DocKind) => {
     if (!selected) {
       setSearchError('Choisissez un contribuable.');
       return;
     }
-    setShowDoc(true);
+    setDoc(kind);
   };
 
-  // Print once the document is on screen (it may have just been opened).
+  // Print once the document is on screen (it may have just been opened): the
+  // document displayed, else the IPR declaration.
   const print = () => {
     if (!selected) {
       setSearchError('Choisissez un contribuable.');
       return;
     }
-    setShowDoc(true);
+    setDoc(doc ?? 'iper');
     setPrintPending(true);
   };
   useEffect(() => {
-    if (!printPending || !showDoc || !sheetRef.current) return;
+    if (!printPending || !doc) return;
+    const sheet = sheetRef.current;
+    if (!sheet) return;
     setPrintPending(false);
     const name = (selected?.businessName || 'Contribuable').trim();
-    printOnePage(sheetRef.current, { layoutWidth: LAYOUT_W, title: `IPER — ${name}` });
-  }, [printPending, showDoc, selected]);
+    printOnePage(sheet, { layoutWidth: LAYOUT_W, title: `${DOC_PRINT_TITLES[doc]} — ${name}` });
+  }, [printPending, doc, selected]);
+
+  /** One compact button per declaration: its code, its full title on hover. */
+  const docButton = (kind: DocKind, code: string, title: string, icon: React.ReactNode, idle: 'ghost' | 'navy') => (
+    <Button
+      variant={doc === kind ? 'primary' : idle}
+      size="sm"
+      icon={icon}
+      onClick={() => openDoc(kind)}
+      aria-pressed={doc === kind}
+      title={title}
+      aria-label={title}
+    >
+      <span data-no-i18n className="font-bold tracking-[0.08em]">
+        {code}
+      </span>
+    </Button>
+  );
 
   return (
     <div className="space-y-8 font-sans">
@@ -114,41 +227,38 @@ export const DgiTaxpayerProfileView: React.FC = () => {
               showAllOnFocus
             />
           </div>
-          {/* Level with the search field: below its label. */}
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0 lg:pt-[22px]">
-            <Button variant="ghost" size="md" icon={<Printer className="w-4 h-4" />} onClick={print}>
+          {/* Level with the search field: below its label. Compact buttons —
+              the short tax code in each, its full title on hover and for screen
+              readers — so more declarations fit in the row. */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0 lg:pt-[25px]">
+            <Button variant="ghost" size="sm" icon={<Printer className="w-4 h-4" />} onClick={print}>
               Imprimer le PDF
             </Button>
-            <Button
-              variant={showDoc ? 'primary' : 'navy'}
-              size="md"
-              icon={<FileText className="w-4 h-4" />}
-              onClick={openDoc}
-              aria-pressed={showDoc}
-              className="text-xs tracking-wide"
-            >
-              <span data-no-i18n>{DOC_TITLE}</span>
-            </Button>
+            {docButton('tva', 'TVA', 'TAXE SUR LA VALEUR AJOUTEE', <Percent className="w-4 h-4" />, 'ghost')}
+            {docButton('ibp', 'IBP', IBP_DOC_TITLE, <Landmark className="w-4 h-4" />, 'ghost')}
+            {docButton('ibpPe', 'IBP-PE', IBP_PE_DOC_TITLE, <Store className="w-4 h-4" />, 'ghost')}
+            {docButton('iper', 'IPR', DOC_TITLE, <FileText className="w-4 h-4" />, 'navy')}
           </div>
         </div>
       </section>
 
-      {showDoc && selected && (
+      {doc && selected && (
         <div className="space-y-3">
-          {mesCalculs.length > 1 && (
+          {/* Several declarations of this tax: choose the period printed. */}
+          {periods.length > 1 && (
             <div className="flex items-center gap-2.5">
               <label htmlFor="dgi-profile-calcul" className="text-xs font-semibold text-ink">
                 Déclaration
               </label>
               <select
                 id="dgi-profile-calcul"
-                value={calcul?.id || ''}
-                onChange={(e) => setCalculId(e.target.value)}
+                value={shownId || ''}
+                onChange={(e) => setChosen((c) => ({ ...c, [doc]: e.target.value }))}
                 className="px-3 py-1.5 bg-surface2 border border-line rounded-[10px] text-xs text-ink focus:border-accent focus:outline-none cursor-pointer"
               >
-                {mesCalculs.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {moisLabel(c.salairesMois)} {c.annee}
+                {periods.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
                   </option>
                 ))}
               </select>
@@ -156,7 +266,17 @@ export const DgiTaxpayerProfileView: React.FC = () => {
           )}
 
           <div className="overflow-x-auto scroll-x-visible">
-            <IperSheet ref={sheetRef} taxpayer={selected} calcul={calcul} comptables={mesComptables} />
+            {doc === 'iper' && (
+              <IperSheet
+                ref={sheetRef}
+                taxpayer={selected}
+                calcul={calcul}
+                comptables={calcul ? paymentsForCalcul(calcul, mesCalculs, mesComptables) : mesComptables.filter((d) => !d.calculId)}
+              />
+            )}
+            {doc === 'tva' && <TvaSheet ref={sheetRef} taxpayer={selected} declaration={tva} paiement={tvaPaiement} />}
+            {doc === 'ibp' && <IbpSheet ref={sheetRef} taxpayer={selected} declaration={ibp} paiement={ibpPaiement} />}
+            {doc === 'ibpPe' && <IbpPeSheet ref={sheetRef} taxpayer={selected} declaration={ibpPe} />}
           </div>
         </div>
       )}
@@ -192,13 +312,11 @@ const IperSheet = React.forwardRef<
   { taxpayer: Business; calcul: DgiCalculImpot | null; comptables: DgiDeclaration[] }
 >(({ taxpayer: t, calcul, comptables }, ref) => {
   // The payment this document attests: the one that settles the calculation
-  // on it. The newest payment of the taxpayer may belong to another period,
-  // and a document headed with one month and dated with another mixes two
-  // fiscal periods.
-  const documentPayment = useMemo(
-    () => comptables.find((d) => !!calcul && d.calculId === calcul.id) || comptables[0] || null,
-    [comptables, calcul]
-  );
+  // on it. `comptables` holds only that period's payments (paymentsForCalcul):
+  // the newest payment of the taxpayer may belong to another period, and a
+  // document headed with one month and dated, signed and stamped with another
+  // month's quittance mixes two fiscal periods. An unpaid period shows none.
+  const documentPayment = comptables[0] || null;
   const ident: [string, string][] = [
     // Two per row, left then right: Sigle sits right below Noms ou
     // dénomination sociale, in the left column.
@@ -429,7 +547,7 @@ const IperSheet = React.forwardRef<
           {comptables.length === 0 ? (
             <tr>
               <td colSpan={3} className={`${td} text-center text-muted py-3`}>
-                Aucune déclaration remplie par le comptable pour ce contribuable.
+                Aucun paiement enregistré par le comptable pour cette déclaration.
               </td>
             </tr>
           ) : (
@@ -457,3 +575,637 @@ const IperSheet = React.forwardRef<
   );
 });
 IperSheet.displayName = 'IperSheet';
+
+/* ------------------------------------------------------------------------ */
+/* The TVA, IBP and IBP-PE declarations, filled for one taxpayer             */
+/* ------------------------------------------------------------------------ */
+
+/** A figure of these documents, or "—" when the declaration has none. */
+const fig = (n?: number | null) => (typeof n === 'number' && Number.isFinite(n) ? figureText(n) : '—');
+
+/** A figure cell, right-aligned. */
+const figCell = `${td} text-right tabular-nums whitespace-nowrap`;
+
+/**
+ * The parts every declaration of this tab shares with the IPR one: the
+ * masthead, Service and Numéro de dépôt (from the taxpayer's enrolment), the
+ * title, then the 2px rule closing the header; the address footer at the
+ * bottom. Always in French (data-no-i18n), as an official document.
+ */
+const DocFrame = React.forwardRef<
+  HTMLDivElement,
+  { taxpayer: Business; heading: string; children: React.ReactNode }
+>(({ taxpayer: t, heading, children }, ref) => (
+  <div
+    ref={ref}
+    data-no-i18n
+    className="bg-white text-ink border border-line rounded-[6px] p-8 font-sans mx-auto"
+    style={{ width: LAYOUT_W }}
+  >
+    <div className="mx-auto w-max flex flex-col items-center text-center">
+      <div className="text-sm font-bold uppercase tracking-[0.08em] text-ink leading-snug whitespace-nowrap">
+        République Démocratique du Congo
+      </div>
+      <div className="text-xs font-semibold uppercase text-ink mt-1.5 whitespace-nowrap">Département des Finances</div>
+      <div className="mt-1.5">
+        <DepartementFinancesSeal className="w-[120px] h-[120px] text-ink" monogramColor="#D00000" />
+      </div>
+      <div className="text-xs font-semibold uppercase text-ink mt-1.5 whitespace-nowrap">
+        Coordination Provinciale des Finances du Nord-Kivu (CPF-NK)
+      </div>
+      <div className="text-xs font-semibold text-ink mt-1.5 whitespace-nowrap">Direction Provinciale des Impôts/DPI-NK</div>
+    </div>
+
+    <div className="mt-4 pb-2.5 border-b-2 border-ink">
+      <div className="flex items-baseline justify-between gap-8">
+        <Pair label="Service" value={v(t.service)} />
+        <Pair label="Numéro de dépôt" value={v(t.numeroDepot)} />
+      </div>
+      <h2 className="mt-2.5 text-[12px] font-bold uppercase tracking-[0.08em] text-ink leading-snug">{heading}</h2>
+    </div>
+
+    {children}
+
+    <div className="mt-6 pt-2.5 border-t border-ink/60 text-center text-[10px] leading-relaxed text-ink">
+      <div>
+        Adresse ∶ 005, Av. du Port, Commune de Goma, Rond-Point Tshukudu, Bâtiment Jeanpy BACHU, Route Stade les
+        Volcans.
+      </div>
+      <div>Email. cpfdiptaxnk@gmail.com Tel. +243 847 636 930, +243 812 238 766.</div>
+    </div>
+  </div>
+));
+DocFrame.displayName = 'DocFrame';
+
+/** I) Identification du redevable — from the taxpayer's enrolment, as on the IPR declaration. */
+const IdentTable: React.FC<{ taxpayer: Business }> = ({ taxpayer: t }) => {
+  const ident: [string, string][] = [
+    ['Nom ou Raison sociale', v(t.businessName)],
+    ['Numéro impôt', v(t.numeroImpot)],
+    ['Sigle', v(t.sigle)],
+    ['Numéro d’identification nationale', v(t.idNat)],
+    ['Ville', v(t.ville)],
+    ['Commune', v(t.commune)],
+    ['Quartier', v(t.quartier)],
+    ['Avenue', v(t.physicalAddress)],
+    ['Téléphone', v(t.phoneNumber)],
+    ['E-mail', v(t.email)],
+  ];
+  const rows: [string, string][][] = [];
+  for (let i = 0; i < ident.length; i += 2) rows.push(ident.slice(i, i + 2));
+  return (
+    <>
+      <SectionTitle>I) Identification du redevable</SectionTitle>
+      <table className="w-full border-collapse table-fixed">
+        <colgroup>
+          <col style={{ width: '22%' }} />
+          <col style={{ width: '28%' }} />
+          <col style={{ width: '22%' }} />
+          <col style={{ width: '28%' }} />
+        </colgroup>
+        <tbody>
+          {rows.map((pair, i) => (
+            <tr key={i}>
+              {pair.map(([label, value]) => (
+                <React.Fragment key={label}>
+                  <th scope="row" className={th.replace('align-bottom', 'align-top')}>
+                    {label}
+                  </th>
+                  <td className={`${td} break-words ${label === 'Nom ou Raison sociale' ? 'font-bold' : ''}`}>{value}</td>
+                </React.Fragment>
+              ))}
+              {pair.length === 1 && <td colSpan={2} className={td} />}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+};
+
+/**
+ * "Fait à Goma, le" — dated with the payment's date (yyyy-mm-dd), as the IPR
+ * declaration is; dotted when the declaration is not paid yet — then the
+ * signatory, with room to sign.
+ */
+const SignatureBlock: React.FC<{ date?: string }> = ({ date }) => (
+  <>
+    <div className="mt-6 flex flex-col items-center">
+      <div className="text-xs font-semibold text-ink whitespace-nowrap">
+        Fait à Goma, le{' '}
+        {date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? <span className="tabular-nums">{frDay(date)}</span> : '......./........./20.'}
+      </div>
+    </div>
+    <div className="mt-8 grid grid-cols-[1fr_auto_1fr] items-baseline gap-x-6">
+      <div className="text-xs font-semibold text-ink whitespace-nowrap col-start-2">Nom et qualité du signataire</div>
+      <div className="text-xs font-semibold text-ink whitespace-nowrap justify-self-end">Signature</div>
+    </div>
+  </>
+);
+
+/** The payment methods, the one used ticked. */
+const ModesPaiement: React.FC<{ modes: readonly string[]; used?: string }> = ({ modes, used }) => (
+  <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 py-0.5">
+    {modes.map((m) => (
+      <span key={m} className={`inline-flex items-center gap-1.5 whitespace-nowrap ${m === used ? 'font-bold' : ''}`}>
+        <span
+          aria-hidden="true"
+          className="inline-flex items-center justify-center w-3 h-3 border border-ink/80 text-[9px] leading-none shrink-0"
+        >
+          {m === used ? '✓' : ''}
+        </span>
+        {m}
+      </span>
+    ))}
+  </div>
+);
+
+/** A row saying the declaration is missing, across a whole table. */
+const NoDeclaration: React.FC<{ text: string }> = ({ text }) => (
+  <div className={`${td} border text-center text-muted py-3`}>{text}</div>
+);
+
+/** Réservé à l'administration: the payment's number and date, and room for the stamp. */
+const ReserveTable: React.FC<{ title: string; numeroLabel: string; dateLabel: string; numero?: string; date?: string; paid: boolean }> = ({
+  title,
+  numeroLabel,
+  dateLabel,
+  numero,
+  date,
+  paid,
+}) => (
+  <>
+    <div className="mt-8" />
+    <SectionTitle>{title}</SectionTitle>
+    <table className="w-full border-collapse table-fixed">
+      <colgroup>
+        <col style={{ width: '33%' }} />
+        <col style={{ width: '33%' }} />
+        <col style={{ width: '34%' }} />
+      </colgroup>
+      <thead>
+        <tr>
+          <th className={th}>{numeroLabel}</th>
+          <th className={th}>{dateLabel}</th>
+          {/* Left empty on screen and in print: room for the stamp. */}
+          <th className={th}>Cachet de l’Administration</th>
+        </tr>
+      </thead>
+      <tbody>
+        {paid ? (
+          <tr>
+            <td className={`${td} tabular-nums break-words`}>{v(numero)}</td>
+            <td className={`${td} tabular-nums whitespace-nowrap`}>{frDay(date)}</td>
+            <td className={`${td} h-16`} />
+          </tr>
+        ) : (
+          <tr>
+            <td colSpan={3} className={`${td} text-center text-muted py-3`}>
+              Aucun paiement enregistré par le comptable pour cette déclaration.
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  </>
+);
+
+/** An e / f / g table (Déductions, Régulations, Calcul de l'impôt), each item filled from its saved line. */
+const EfgTable: React.FC<{ title: string; firstHeader: string; items: string[]; lines: DgiTvaLigne[] }> = ({
+  title,
+  firstHeader,
+  items,
+  lines,
+}) => (
+  <>
+    <SectionTitle>{title}</SectionTitle>
+    <table className="w-full border-collapse table-fixed">
+      <colgroup>
+        <col style={{ width: '55%' }} />
+        <col style={{ width: '15%' }} />
+        <col style={{ width: '15%' }} />
+        <col style={{ width: '15%' }} />
+      </colgroup>
+      <thead>
+        <tr>
+          <th className={th}>{firstHeader}</th>
+          <th className={`${th} text-right`}>
+            Importation <span className="normal-case">(e)</span>
+          </th>
+          <th className={`${th} text-right`}>
+            Local <span className="normal-case">(f)</span>
+          </th>
+          <th className={`${th} text-right`}>
+            Total <span className="normal-case">(g) = e + f</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((item, i) => {
+          const l = lines.find((x) => x.index === i);
+          return (
+            <tr key={i}>
+              <td className={`${td} break-words ${l ? 'font-semibold' : ''}`}>{item}</td>
+              <td className={figCell}>{fig(l?.importation)}</td>
+              <td className={figCell}>{fig(l?.local)}</td>
+              <td className={`${figCell} ${l ? 'font-bold' : ''}`}>{fig(l?.total)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </>
+);
+
+/**
+ * "TAXE SUR LA VALEUR AJOUTEE" for one taxpayer and month, filled from the
+ * TVA declaration saved on the Declarations tab and its payment recorded on
+ * the Accountant tab:
+ *   Mois de · Année — the declaration's period;
+ *   I)    Identification du redevable — the taxpayer's enrolment;
+ *   II)   Opérations réalisées — the operation declared, with (a), (a1), (b);
+ *   III)  Prestations reçues des prestataires non établis en RDC — (c), (d);
+ *   IV)   Déductions, V) Régulations, VI) Calcul de l'impôt — e, f, g of each
+ *         item filled in;
+ *   VII)  Paiement — mode and Montant payé (the TVA nette à verser);
+ *   Fait à Goma, le — the récépissé's date;
+ *   VIII) Réservé à l'administration — N° and Date du récépissé.
+ */
+const TvaSheet = React.forwardRef<
+  HTMLDivElement,
+  { taxpayer: Business; declaration: DgiTvaDeclaration | null; paiement: DgiTvaPaiement | null }
+>(({ taxpayer, declaration: d, paiement: p }, ref) => (
+  <DocFrame ref={ref} taxpayer={taxpayer} heading={TVA_DOC_HEADING}>
+    <div className="mt-4 flex items-baseline gap-x-8">
+      <Pair label="Mois de" value={d ? moisLabel(d.mois) : '—'} />
+      <Pair label="Année" value={v(d?.annee)} />
+    </div>
+
+    <IdentTable taxpayer={taxpayer} />
+
+    <SectionTitle>II) Opérations réalisées</SectionTitle>
+    {!d ? (
+      <NoDeclaration text="Aucune déclaration de TVA enregistrée pour ce contribuable." />
+    ) : (
+      <>
+        <table className="w-full border-collapse table-fixed">
+          <colgroup>
+            <col style={{ width: '28%' }} />
+            <col style={{ width: '18%' }} />
+            <col style={{ width: '18%' }} />
+            <col style={{ width: '14%' }} />
+            <col style={{ width: '22%' }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th className={th}>Opérations réalisées</th>
+              <th className={`${th} text-right`}>Chiffre d’affaires réalisé du mois</th>
+              <th className={`${th} text-right`}>
+                Chiffre d’affaires <span className="normal-case">(a)</span>
+              </th>
+              <th className={`${th} text-right`}>
+                Taux TVA <span className="normal-case">(a1)</span>
+              </th>
+              <th className={`${th} text-right`}>
+                TVA collectée <span className="normal-case">(b) = a*a1</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {OPERATIONS_REALISEES.map((operation, i) => {
+              const mineRow = i === d.operationIndex;
+              return (
+                <tr key={i}>
+                  <td className={`${td} break-words ${mineRow ? 'font-semibold' : ''}`}>{operation}</td>
+                  {/* The month the turnover was realised in — as in the Declarations table. */}
+                  <td className={`${td} text-right whitespace-nowrap`}>{mineRow ? `${moisLabel(d.mois)} ${d.annee}` : '—'}</td>
+                  <td className={figCell}>{mineRow ? fig(d.chiffreAffaires) : '—'}</td>
+                  <td className={figCell}>{mineRow ? `${fig(d.tauxTva)} %` : '—'}</td>
+                  <td className={`${figCell} ${mineRow ? 'font-bold' : ''}`}>{mineRow ? fig(d.tvaCollectee) : '—'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+
+        <SectionTitle>III) Prestations reçues des prestataires non établis en RDC</SectionTitle>
+        <table className="w-full border-collapse table-fixed">
+          <colgroup>
+            <col style={{ width: '46%' }} />
+            <col style={{ width: '20%' }} />
+            <col style={{ width: '10%' }} />
+            <col style={{ width: '24%' }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th className={th}>Opérations</th>
+              <th className={`${th} text-right`}>
+                Montant des factures <span className="normal-case">(c)</span>
+              </th>
+              <th className={`${th} text-right`}>
+                Taux <span className="normal-case">(16 %)</span>
+              </th>
+              <th className={`${th} text-right`}>
+                TVA collectée <span className="normal-case">(d) = c * 16 %</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {PRESTATIONS_NON_ETABLIS.map((prestation, i) => {
+              const pr = d.prestationNonEtabli && d.prestationNonEtabli.libelle === prestation ? d.prestationNonEtabli : null;
+              return (
+                <tr key={i}>
+                  <td className={`${td} break-words`}>{prestation}</td>
+                  <td className={figCell}>{fig(pr?.montantFactures)}</td>
+                  <td className={`${td} tabular-nums text-center`}>16 %</td>
+                  <td className={`${figCell} ${pr ? 'font-bold' : ''}`}>{fig(pr?.tvaCollectee)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+
+        <EfgTable title="IV) Déductions" firstHeader="Déductions / Taxe sur" items={DEDUCTIONS_TAXE_SUR} lines={d.deductions || []} />
+        <EfgTable title="V) Régulations" firstHeader="Régulations" items={REGULATIONS} lines={d.regularisations || []} />
+        <EfgTable title="VI) Calcul de l’impôt" firstHeader="Calcul de l’impôt" items={CALCUL_DE_L_IMPOT} lines={d.calculImpot || []} />
+
+        {/* VII) Paiement — the Accountant tab's TVA payment of this declaration. */}
+        <SectionTitle>VII) Paiement</SectionTitle>
+        <table className="w-full border-collapse table-fixed">
+          <colgroup>
+            <col style={{ width: '22%' }} />
+            <col style={{ width: '78%' }} />
+          </colgroup>
+          <tbody>
+            <tr>
+              <th scope="row" className={th.replace('align-bottom', 'align-middle')}>
+                Mode de paiement
+              </th>
+              <td className={`${td} align-middle`}>{v(p?.modePaiement)}</td>
+            </tr>
+            <tr>
+              <th scope="row" className={th.replace('align-bottom', 'align-middle')}>
+                Montant payé
+              </th>
+              <td className={`${td} align-middle tabular-nums font-bold`}>{p ? fig(p.montantPaye) : '—'}</td>
+            </tr>
+          </tbody>
+        </table>
+      </>
+    )}
+
+    <SignatureBlock date={p?.dateRecepisse} />
+    <ReserveTable
+      title={d ? 'VIII) Réservé à l’administration' : 'III) Réservé à l’administration'}
+      numeroLabel="N° du récépissé"
+      dateLabel="Date du récépissé"
+      numero={p?.numeroRecepisse}
+      date={p?.dateRecepisse}
+      paid={!!p}
+    />
+  </DocFrame>
+));
+TvaSheet.displayName = 'TvaSheet';
+
+/** One line of the IBP declaration: its number, wording, and the card's field. */
+type IbpLine = { no: string; label: string; heading: boolean; key: string };
+
+/**
+ * The lines of the IBP declaration, in the order and wording of the
+ * Declarations tab's IBP card: each heading of the card (CHIFFRE D'AFFAIRES,
+ * RESULTAT FISCAL DEFINITIF, IMPÔT DÛ, A DEDUIRE, SOLDE A PAYER, TROP PERCU)
+ * followed by the lines it opens. The numbers are those the card's own
+ * wording refers to — "ligne (1)" is the chiffre d'affaires, "ligne (2.1)"
+ * the bénéfice imposable.
+ */
+const IBP_LINES: IbpLine[] = (() => {
+  const details: Record<string, readonly { key: string; label: string }[]> = {
+    resultatFiscal: RESULTAT_DETAILS,
+    impotDu: IMPOT_DU_DETAILS,
+    aDeduire: A_DEDUIRE_DETAILS,
+  };
+  const lines: IbpLine[] = [];
+  IBP_FIGURES.forEach((f, i) => {
+    const no = String(i + 1);
+    const sub = details[f.key];
+    lines.push({ no, label: f.label, heading: !!sub, key: f.key });
+    sub?.forEach((d, j) =>
+      lines.push({ no: f.key === 'resultatFiscal' ? `${no}.${j + 1}` : '', label: d.label, heading: false, key: d.key }),
+    );
+  });
+  return lines;
+})();
+
+/**
+ * "IMPÔT SUR LES BENEFICES ET PROFITS A CHARGE DES GRANDES ET MOYENNES
+ * ENTREPRISES" for one taxpayer and year, filled from the IBP declaration
+ * saved on the Declarations tab and its payment recorded on the Accountant tab:
+ *   Année; I) Identification du redevable;
+ *   II)  Calcul de l'impôt — every line of the card, with its amount; IMPÔT
+ *        DÛ carries the total of its four lines;
+ *   III) Paiement — the mode of payment ticked, and Montant payé;
+ *   Fait à Goma, le — the Date de dépôt de la déclaration;
+ *   IV)  Réservé à l'administration — N° Attestation de paiement, Date de dépôt.
+ */
+const IbpSheet = React.forwardRef<
+  HTMLDivElement,
+  { taxpayer: Business; declaration: DgiIbpDeclaration | null; paiement: DgiIbpPaiement | null }
+>(({ taxpayer, declaration: d, paiement: p }, ref) => {
+  const f = (d?.figures || {}) as Partial<Record<string, number | null>>;
+  // IMPÔT DÛ — the total of its four lines, when any is filled in.
+  const impotLines = IMPOT_DU_DETAILS.map((x) => f[x.key]).filter((n): n is number => typeof n === 'number');
+  const impotTotal = impotLines.length ? Math.round(impotLines.reduce((s, n) => s + n, 0) * 100) / 100 : null;
+  return (
+    <DocFrame ref={ref} taxpayer={taxpayer} heading={IBP_DOC_HEADING}>
+      <div className="mt-4 flex items-baseline gap-x-8">
+        <Pair label="Année" value={v(d?.annee)} />
+      </div>
+
+      <IdentTable taxpayer={taxpayer} />
+
+      <SectionTitle>II) Calcul de l’impôt</SectionTitle>
+      {!d ? (
+        <NoDeclaration text="Aucune déclaration IBP enregistrée pour ce contribuable." />
+      ) : (
+        <>
+          <table className="w-full border-collapse table-fixed">
+            <colgroup>
+              <col style={{ width: '8%' }} />
+              <col style={{ width: '62%' }} />
+              <col style={{ width: '30%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className={`${th} text-center`}>Ligne</th>
+                <th className={th}>Libellé</th>
+                <th className={`${th} text-right`}>Montant</th>
+              </tr>
+            </thead>
+            <tbody>
+              {IBP_LINES.map((l, i) => {
+                const main = /^\d+$/.test(l.no);
+                // RESULTAT FISCAL DEFINITIF and A DEDUIRE are only headings:
+                // their figures are on the lines below.
+                const shaded = l.heading && l.key !== 'impotDu';
+                const amount = l.key === 'impotDu' ? impotTotal : f[l.key];
+                return (
+                  <tr key={i}>
+                    <td className={`${td} text-center tabular-nums ${main ? 'font-bold' : ''}`}>{l.no ? `(${l.no})` : ''}</td>
+                    <td className={`${td} break-words ${main ? 'font-bold uppercase' : 'pl-6'}`}>{l.label}</td>
+                    <td className={shaded ? `${td} bg-surface2/60` : `${figCell} ${main || l.key === 'acomptesSousTotal' ? 'font-bold' : ''}`}>
+                      {shaded ? '' : fig(amount)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <SectionTitle>III) Paiement</SectionTitle>
+          <table className="w-full border-collapse table-fixed">
+            <colgroup>
+              <col style={{ width: '22%' }} />
+              <col style={{ width: '78%' }} />
+            </colgroup>
+            <tbody>
+              <tr>
+                <th scope="row" className={th.replace('align-bottom', 'align-middle')}>
+                  Mode de paiement
+                </th>
+                <td className={`${td} align-middle`}>
+                  <ModesPaiement modes={DGI_IBP_MODES_PAIEMENT} used={p?.modePaiement} />
+                </td>
+              </tr>
+              <tr>
+                <th scope="row" className={th.replace('align-bottom', 'align-middle')}>
+                  Montant payé
+                </th>
+                <td className={`${td} align-middle tabular-nums font-bold`}>{p ? fig(p.montantPaye) : '—'}</td>
+              </tr>
+            </tbody>
+          </table>
+        </>
+      )}
+
+      <SignatureBlock date={p?.dateDepot} />
+      <ReserveTable
+        title={d ? 'IV) Réservé à l’administration' : 'III) Réservé à l’administration'}
+        numeroLabel="N° Attestation de paiement"
+        dateLabel="Date de dépôt de la déclaration"
+        numero={p?.numeroAttestation}
+        date={p?.dateDepot}
+        paid={!!p}
+      />
+    </DocFrame>
+  );
+});
+IbpSheet.displayName = 'IbpSheet';
+
+/**
+ * "DECLARATION DE IBP A CHARGE DES PETITES ENTREPRISES" for one taxpayer and
+ * year, filled from the IBP-PE declaration saved on the Declarations tab:
+ *   Année; I) Identification du redevable;
+ *   II)  Calcul de l'impôt — the row of the activity declared, with (a),
+ *        (b), c, d and e;
+ *   III) Paiement — Montant payé as declared (the Accountant tab's IBP-PE
+ *        card records no payment yet, so the mode stays unticked);
+ *   IV)  Réservé à l'administration — N° and Date du récépissé.
+ */
+const IbpPeSheet = React.forwardRef<
+  HTMLDivElement,
+  { taxpayer: Business; declaration: DgiIbpPetiteDeclaration | null }
+>(({ taxpayer, declaration: d }, ref) => (
+  <DocFrame ref={ref} taxpayer={taxpayer} heading={IBP_PE_DOC_TITLE}>
+    <div className="mt-4 flex items-baseline gap-x-8">
+      <Pair label="Année" value={v(d?.annee)} />
+    </div>
+
+    <IdentTable taxpayer={taxpayer} />
+
+    <SectionTitle>II) Calcul de l’impôt</SectionTitle>
+    {!d ? (
+      <NoDeclaration text="Aucune déclaration IBP-PE enregistrée pour ce contribuable." />
+    ) : (
+      <>
+        <table className="w-full border-collapse table-fixed">
+          <colgroup>
+            <col style={{ width: '19%' }} />
+            <col style={{ width: '17%' }} />
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '17%' }} />
+            <col style={{ width: '19%' }} />
+            <col style={{ width: '19%' }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th className={th}>Nature d’activités</th>
+              <th className={`${th} text-right`}>
+                Chiffre d’affaires <span className="normal-case">(a)</span>
+              </th>
+              <th className={`${th} text-right`}>
+                Taux <span className="normal-case">(b)</span>
+              </th>
+              <th className={`${th} text-right`}>
+                Impôt dû <span className="normal-case whitespace-nowrap">c = (a) × (b)</span>
+              </th>
+              <th className={`${th} text-right`}>
+                Quotité de 60% à payer <span className="normal-case whitespace-nowrap">d = (c × 60%)</span>
+              </th>
+              <th className={`${th} text-right`}>
+                Quotité de 40% restant due <span className="normal-case whitespace-nowrap">e = (c × 40%)</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {DGI_IBP_PETITES_NATURES.map((nature) => {
+              const mineRow = d.natureActivite === nature;
+              return (
+                <tr key={nature}>
+                  <td className={`${td} break-words ${mineRow ? 'font-semibold' : ''}`}>{nature}</td>
+                  <td className={figCell}>{mineRow ? fig(d.chiffreAffaires) : '—'}</td>
+                  <td className={`${td} tabular-nums text-center`}>{mineRow ? fig(d.taux) : TAUX_PAR_NATURE[nature]} %</td>
+                  <td className={`${figCell} ${mineRow ? 'font-bold' : ''}`}>{mineRow ? fig(d.impotDu) : '—'}</td>
+                  <td className={figCell}>{mineRow ? fig(d.quotite60) : '—'}</td>
+                  <td className={figCell}>{mineRow ? fig(d.quotite40) : '—'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+
+        <SectionTitle>III) Paiement</SectionTitle>
+        <table className="w-full border-collapse table-fixed">
+          <colgroup>
+            <col style={{ width: '22%' }} />
+            <col style={{ width: '78%' }} />
+          </colgroup>
+          <tbody>
+            <tr>
+              <th scope="row" className={th.replace('align-bottom', 'align-middle')}>
+                Mode de paiement
+              </th>
+              <td className={`${td} align-middle`}>
+                <ModesPaiement modes={DGI_MODES_PAIEMENT} />
+              </td>
+            </tr>
+            <tr>
+              <th scope="row" className={th.replace('align-bottom', 'align-middle')}>
+                Montant payé
+              </th>
+              <td className={`${td} align-middle tabular-nums font-bold`}>{fig(d.montantPaye)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </>
+    )}
+
+    <SignatureBlock />
+    <ReserveTable
+      title={d ? 'IV) Réservé à l’administration' : 'III) Réservé à l’administration'}
+      numeroLabel="N° du récépissé"
+      dateLabel="Date du récépissé"
+      paid={false}
+    />
+  </DocFrame>
+));
+IbpPeSheet.displayName = 'IbpPeSheet';

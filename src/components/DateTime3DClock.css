@@ -1,0 +1,112 @@
+.header-clock {
+  display: none;
+  flex: none;
+  perspective: 500px;
+  font-family: var(--font-display);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+@media (min-width: 48rem) {
+  .header-clock { display: block; }
+}
+
+.header-clock__case {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 57px;
+  padding: 4px 14px 4px 6px;
+  border: 1px solid #525c63;
+  border-radius: 32px 13px 13px 32px;
+  background: linear-gradient(165deg, #fbf6e9, #b3b3a9 31%, #4a5158 62%, #929389);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 0 #565b5b, 0 3px 0 #383f47, 0 6px 8px -3px #17223060;
+  transform: rotateX(5deg);
+  transform-style: preserve-3d;
+}
+
+.header-clock__case::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(158deg, #475d6f, #23374b 40%, #122134 81%);
+  box-shadow: inset 0 1px 2px #0b182a, inset 0 -1px 0 #7690a278;
+}
+
+.header-clock__bezel {
+  width: 47px;
+  aspect-ratio: 1;
+  padding: 3px;
+  border-radius: 50%;
+  background: conic-gradient(from 32deg, #9b754d, #f1d6a8 16%, #96724d 33%, #dcbf91 52%, #886741 72%, #fff0cc 88%, #9b754d);
+  box-shadow: inset 0 1px 1px #fff7d6, 0 1px 0 #775839, 1px 3px 4px #091423;
+  transform: translateZ(2px);
+}
+
+.header-clock__dial {
+  position: relative;
+  height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 34% 20%, #405163, #172735 72%);
+  box-shadow: inset 1px 2px 4px #07141d;
+}
+
+.header-clock__dial::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from -1.5deg, #f3dcb2 0 3deg, transparent 3deg 30deg);
+  mask: radial-gradient(circle closest-side, transparent 78%, black 80%);
+}
+
+.header-clock__hand {
+  position: absolute;
+  bottom: 50%;
+  left: 50%;
+  translate: -50% 0;
+  transform-origin: center bottom;
+  border-radius: 2px;
+  background: #ffebcb;
+  box-shadow: 1px 1px 1px #101d27;
+}
+.header-clock__hand.hour { width: 2.5px; height: 24%; }
+.header-clock__hand.minute { width: 1.6px; height: 35%; }
+.header-clock__hand.second { width: 1px; height: 42%; background: #ff9566; }
+.header-clock__dial::after {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 2px);
+  border-radius: 50%;
+  background: #f3cb92;
+  box-shadow: 0 1px 1px #18202e;
+}
+
+.header-clock__readout { width: 138px; white-space: nowrap; }
+.header-clock__time {
+  display: flex;
+  align-items: baseline;
+  line-height: 1;
+  font-size: 28px;
+  font-weight: bold;
+  color: #fff7e6;
+  text-shadow: 0 1px #947d64, 0 2px 2px #071421;
+}
+.header-clock__seconds { font-size: 18px; color: #f4c68f; }
+.header-clock__time small { margin-left: 5px; font-size: 10px; letter-spacing: .06em; }
+.header-clock__date {
+  margin-top: 3px;
+  color: #e0e6e8;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+
+@media (min-width: 64rem) and (max-width: 72rem) {
+  .header-clock__bezel { display: none; }
+  .header-clock__case { border-radius: 12px; padding-inline: 12px; }
+}

@@ -16,6 +16,8 @@ import {
   dgiPeriode,
   hasCalculForPeriod,
   hasPaymentForCalcul,
+  legacySettledCalculIds,
+  paymentsForCalcul,
   unsettledCalculs,
 } from '../src/utils/dgiRecords.ts';
 import { officeLabel, BRAND, DGI_BRAND } from '../src/branding.ts';
@@ -108,6 +110,48 @@ describe('a calculation already settled', () => {
   });
 });
 
+describe('a payment saved before payments named their calculation', () => {
+  // The taxpayer's calculations: September, then October (the latest).
+  const calculs = [
+    { id: 'calc_B_2026-09', contribuableId: 'B', createdAt: '2026-10-05T09:00:00.000Z' },
+    { id: 'calc_B_2026-10', contribuableId: 'B', createdAt: '2026-11-05T09:00:00.000Z' },
+  ];
+  const legacy = { contribuableId: 'B' }; // no calculId
+
+  test('settles the taxpayer’s latest calculation', () => {
+    assert.deepEqual([...legacySettledCalculIds(calculs, [legacy])], ['calc_B_2026-10']);
+  });
+
+  test('that calculation is not offered for payment again', () => {
+    // Offering it let the accountant collect October a second time.
+    assert.deepEqual(
+      unsettledCalculs(calculs, [legacy]).map((c) => c.id),
+      ['calc_B_2026-09']
+    );
+  });
+
+  test('belongs on the latest calculation’s document only', () => {
+    assert.equal(paymentsForCalcul(calculs[1], calculs, [legacy]).length, 1);
+    assert.equal(paymentsForCalcul(calculs[0], calculs, [legacy]).length, 0);
+  });
+});
+
+describe('the document of one period', () => {
+  test('shows only the payments of that period', () => {
+    // An unpaid November must not be dated and stamped with October's quittance.
+    const calculs = [
+      { id: 'oct', contribuableId: 'A', createdAt: '2026-11-02T09:00:00.000Z' },
+      { id: 'nov', contribuableId: 'A', createdAt: '2026-11-25T09:00:00.000Z' },
+    ];
+    const payments = [{ contribuableId: 'A', calculId: 'oct', numeroQuittance: 'Q-001' }];
+    assert.deepEqual(paymentsForCalcul(calculs[1], calculs, payments), []);
+    assert.deepEqual(
+      paymentsForCalcul(calculs[0], calculs, payments).map((p) => p.numeroQuittance),
+      ['Q-001']
+    );
+  });
+});
+
 describe('the office label', () => {
   test('shows the active portal\'s own label', () => {
     assert.equal(officeLabel('', DGI_BRAND), 'DGI — Goma');
@@ -165,13 +209,17 @@ describe('the DGI security rules', () => {
     }
   });
 
-  test('a DGI officer may reach the print queue and the shared nomenclature', () => {
+  test('the DGI portal has its own print queue, not shared with DPRNK', () => {
+    // DGI's print stations and jobs live in the DGI database…
+    assert.match(rules, /match \/printStations\/\{stationId\}/);
+    assert.match(rules, /match \/printJobs\/\{jobId\}/);
+    // …and a DGI officer no longer reaches DPRNK's.
+    assert.doesNotMatch(ruleBlock(dprnkRules, 'match /printStations/'), /isDgiOfficer/);
+    assert.doesNotMatch(ruleBlock(dprnkRules, 'match /printJobs/'), /isDgiOfficer/);
+  });
+
+  test('a DGI officer may reach the shared nomenclature', () => {
     assert.match(dprnkRules, /function isDgiOfficer\(\)/);
-    assert.match(dprnkRules, /match \/printStations\/\{stationId\}/);
-    assert.match(
-      dprnkRules,
-      /allow read: if canUseApp\(\) \|\| isDgiOfficer\(\);/
-    );
     assert.match(
       dprnkRules,
       /match \/nomenclaturesImpots\/\{nomId\}/,

@@ -5,7 +5,6 @@ import {
   Plus,
   X,
   Pencil,
-  RefreshCw,
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
@@ -21,6 +20,8 @@ import {
   Sparkles,
   Building2,
   Loader2,
+  UserPlus,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   Business,
@@ -65,7 +66,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { todayDateString } from '../utils/date';
-import { PageHeader, Button, Badge, Panel, MetricStrip, EmptyState, TableSkeleton } from './ui';
+import { Button, Badge, Panel, MetricStrip, EmptyState, TableSkeleton } from './ui';
 import {
   ComplianceBadge,
   initialsOf,
@@ -977,24 +978,6 @@ export const TaxpayerRegistryView: React.FC<TaxpayerRegistryViewProps> = ({
 
   return (
     <div className="space-y-8 font-sans">
-      {subTab === 'roll' && (
-        <PageHeader
-          title="Registration"
-          actions={
-            <>
-              <Button variant="ghost" size="md" icon={<RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />} onClick={reload}>
-                Refresh
-              </Button>
-              {canModify && (
-                <Button variant="primary" size="md" icon={<Plus className="w-4 h-4" />} onClick={openCreate}>
-                  Enroll Taxpayer
-                </Button>
-              )}
-            </>
-          }
-        />
-      )}
-
       {/* ===== RENTED PROPERTIES ===== */}
       {subTab === 'rentals' ? (
         <>
@@ -1009,6 +992,9 @@ export const TaxpayerRegistryView: React.FC<TaxpayerRegistryViewProps> = ({
         </>
       ) : (
         <>
+          {/* The subtab bar sits above the KPI card, as on the other subtabs. */}
+          <SubTabBar active={subTab} onChange={setSubTab} tabs={visibleSubTabs} />
+
           <MetricStrip
             columns={1}
             items={[
@@ -1023,12 +1009,17 @@ export const TaxpayerRegistryView: React.FC<TaxpayerRegistryViewProps> = ({
             ]}
           />
 
-          {/* The roll's own card begins below the KPI strip, so the subtab
-              navigation sits directly above its header. */}
-          <SubTabBar active={subTab} onChange={setSubTab} tabs={visibleSubTabs} />
-
+      {/* The roll's table — "Enroll Taxpayer" sits in its header, on the line
+          of the "Displaying … registered taxpayers" count. */}
       <Panel
         subtitle={`Displaying ${sortedRows.length} of ${taxpayers.length} registered taxpayer${taxpayers.length === 1 ? '' : 's'}`}
+        actions={
+          canModify ? (
+            <Button variant="primary" size="md" icon={<Plus className="w-4 h-4" />} onClick={openCreate}>
+              Enroll Taxpayer
+            </Button>
+          ) : undefined
+        }
         padding="none"
       >
         {/* Query bar */}
@@ -1108,7 +1099,7 @@ export const TaxpayerRegistryView: React.FC<TaxpayerRegistryViewProps> = ({
           <div className="w-full overflow-x-auto">
             {/* The DGI roll has one more column: it is laid out wider (it scrolls sideways). */}
             <table
-              className={`premium-table w-full ${rollColumns === 'dgi' ? 'min-w-[1930px]' : 'min-w-[1560px]'} table-fixed text-left border-collapse font-sans`}
+              className={`premium-table premium-table--grid w-full ${rollColumns === 'dgi' ? 'min-w-[1930px]' : 'min-w-[1560px]'} table-fixed text-left border-collapse font-sans`}
             >
               <thead>
                 <tr className="border-b border-line bg-surface2/50">
@@ -1729,13 +1720,13 @@ const Field: React.FC<{
   children: React.ReactNode;
 }> = ({ label, required, error, span, hint, children }) => (
   <div className={span ? 'sm:col-span-2' : ''}>
-    <label className="block text-xs font-semibold text-ink mb-1">
+    <label className="block text-[11px] font-bold uppercase tracking-[0.08em] text-muted mb-1.5">
       {label}
-      {required && <span className="text-danger"> *</span>}
+      {required && <span className="text-accent"> *</span>}
     </label>
     {children}
-    {hint && !error && <p className="text-[11px] text-muted mt-1 leading-relaxed">{hint}</p>}
-    {error && <p className="text-[12px] text-danger mt-1 font-medium">{error}</p>}
+    {hint && !error && <p className="text-[11px] text-muted mt-1.5 leading-relaxed">{hint}</p>}
+    {error && <p className="text-[12px] text-danger mt-1.5 font-medium">{error}</p>}
   </div>
 );
 
@@ -1759,12 +1750,15 @@ const MOIS = [
 const ANNEES: number[] = Array.from({ length: 2035 - 2020 + 1 }, (_, i) => 2020 + i);
 
 const inputClass =
-  'w-full px-3.5 py-2 bg-surface2 border border-line rounded-[10px] text-xs text-ink placeholder:text-muted focus:border-accent focus:outline-none transition-premium font-sans';
+  'w-full h-11 px-3.5 bg-surface border border-line rounded-[12px] text-[13px] text-ink placeholder:text-faint shadow-[inset_0_1px_2px_rgb(23_37_57/0.05)] hover:border-muted/40 focus:border-accent focus:ring-4 focus:ring-accent/10 focus:outline-none transition-premium font-sans';
 
+/** A section's heading in the enrollment card: its icon in a tile, then its title. */
 const SectionHeading: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = ({ icon, children }) => (
-  <div className="text-[12px] font-bold uppercase tracking-wider text-muted mb-3 flex items-center gap-1.5 border-b border-line pb-1.5">
-    <span className="text-accent">{icon}</span>
-    {children}
+  <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-line">
+    <span className="w-8 h-8 rounded-[10px] bg-accent-soft text-accent flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgb(255_255_255/0.6)]">
+      {icon}
+    </span>
+    <span className="text-[12px] font-bold uppercase tracking-[0.14em] text-ink">{children}</span>
   </div>
 );
 
@@ -1863,30 +1857,57 @@ const TaxpayerFormModal: React.FC<FormModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs">
-      <div className="bg-surface rounded-[18px] border border-line shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/60 backdrop-blur-sm">
+      {/* Premium card: a navy header band like the KPI cards, each section on
+          its own white card over a warm cream body, and a pinned footer. */}
+      {/* Inside this card every grey text — labels, hints, notes and the
+          example text in empty fields — reads in black: the muted and faint
+          colours are re-pointed to the ink colour for the card only. */}
+      <div
+        className="bg-paper rounded-[22px] border border-white/40 shadow-[0_30px_80px_-20px_rgb(15_23_42/0.55),0_0_0_1px_rgb(23_37_57/0.06)] w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        style={{ '--color-muted': 'var(--color-ink)', '--color-faint': 'var(--color-ink)' } as React.CSSProperties}
+      >
         {/* Header */}
-        <div className="px-6 py-4.5 border-b border-line flex items-center justify-between gap-3 bg-surface">
-          <div className="min-w-0">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent font-sans">
-              {isCreate ? 'Fiscal Roll Enrollment' : 'Amend Registry Record'}
+        <div
+          className="relative px-7 py-5 flex items-center justify-between gap-3 text-white overflow-hidden"
+          style={{
+            background:
+              'radial-gradient(ellipse at 100% 0%, oklch(68% 0.14 42 / 0.32), transparent 60%), linear-gradient(150deg, oklch(34% 0.058 258) 0%, oklch(26.5% 0.045 260) 100%)',
+          }}
+        >
+          <div className="flex items-center gap-4 min-w-0">
+            <span className="w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 border border-white/15 bg-white/10 shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_6px_14px_-6px_rgb(0_0_0/0.5)]">
+              {isCreate ? (
+                <UserPlus className="w-5 h-5" style={{ color: 'oklch(78% 0.12 45)' }} />
+              ) : (
+                <Pencil className="w-5 h-5" style={{ color: 'oklch(78% 0.12 45)' }} />
+              )}
             </span>
-            <h2 className="font-display text-lg font-bold text-ink tracking-tight">
-              {isCreate ? 'Enroll a New Taxpayer' : 'Update Taxpayer Record'}
-            </h2>
+            <div className="min-w-0">
+              <span className="text-[11px] font-bold uppercase tracking-[0.18em] font-sans" style={{ color: 'oklch(78% 0.12 45)' }}>
+                {isCreate ? 'Fiscal Roll Enrollment' : 'Amend Registry Record'}
+              </span>
+              <h2 className="font-display text-[22px] leading-tight font-bold text-white tracking-tight">
+                {isCreate ? 'Enroll a New Taxpayer' : 'Update Taxpayer Record'}
+              </h2>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close form"
-            className="p-1.5 rounded-[8px] text-muted hover:text-ink hover:bg-surface2 transition-premium cursor-pointer shrink-0"
+            className="p-2 rounded-[10px] text-white/70 hover:text-white hover:bg-white/10 border border-transparent hover:border-white/15 transition-premium cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Body */}
-        <form id="taxpayer-form" onSubmit={onSubmit} className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
+        {/* Body — each numbered section sits on its own card. */}
+        <form
+          id="taxpayer-form"
+          onSubmit={onSubmit}
+          className="flex-1 overflow-y-auto p-6 space-y-5 scrollbar-thin [&>div]:rounded-[16px] [&>div]:border [&>div]:border-line [&>div]:bg-surface [&>div]:p-5 [&>div]:shadow-[0_1px_2px_rgb(23_37_57/0.04),0_8px_24px_-16px_rgb(23_37_57/0.18)]"
+        >
           {/* 1. Identity */}
           <div>
             <SectionHeading icon={<IdCard className="w-3.5 h-3.5" />}>1. Taxpayer Identity</SectionHeading>
@@ -2150,7 +2171,7 @@ const TaxpayerFormModal: React.FC<FormModalProps> = ({
                   value={shown(form.ville, addr.villes)}
                   onChange={(e) => pickAddress('ville', e.target.value)}
                   disabled={!hasAddressTree}
-                  className={`${inputClass} cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${errors.ville ? 'border-danger' : ''}`}
+                  className={`${inputClass} cursor-pointer disabled:bg-surface2 disabled:text-ink disabled:opacity-100 disabled:cursor-not-allowed ${errors.ville ? 'border-danger' : ''}`}
                 >
                   <option value="">— Sélectionner —</option>
                   {addr.villes.map((v) => (
@@ -2164,7 +2185,7 @@ const TaxpayerFormModal: React.FC<FormModalProps> = ({
                   value={shown(form.commune, addr.communes)}
                   onChange={(e) => pickAddress('commune', e.target.value)}
                   disabled={!addr.villes.includes(form.ville)}
-                  className={`${inputClass} cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${errors.commune ? 'border-danger' : ''}`}
+                  className={`${inputClass} cursor-pointer disabled:bg-surface2 disabled:text-ink disabled:opacity-100 disabled:cursor-not-allowed ${errors.commune ? 'border-danger' : ''}`}
                 >
                   <option value="">{addr.villes.includes(form.ville) ? '— Sélectionner —' : 'Choisir la ville d’abord'}</option>
                   {addr.communes.map((c) => (
@@ -2178,7 +2199,7 @@ const TaxpayerFormModal: React.FC<FormModalProps> = ({
                   value={shown(form.quartier, addr.quartiers)}
                   onChange={(e) => pickAddress('quartier', e.target.value)}
                   disabled={!addr.communes.includes(form.commune)}
-                  className={`${inputClass} cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${errors.quartier ? 'border-danger' : ''}`}
+                  className={`${inputClass} cursor-pointer disabled:bg-surface2 disabled:text-ink disabled:opacity-100 disabled:cursor-not-allowed ${errors.quartier ? 'border-danger' : ''}`}
                 >
                   <option value="">{addr.communes.includes(form.commune) ? '— Sélectionner —' : 'Choisir la commune d’abord'}</option>
                   {addr.quartiers.map((q) => (
@@ -2192,7 +2213,7 @@ const TaxpayerFormModal: React.FC<FormModalProps> = ({
                   value={shown(form.physicalAddress, addr.avenues)}
                   onChange={(e) => pickAddress('avenue', e.target.value)}
                   disabled={!addr.quartiers.includes(form.quartier)}
-                  className={`${inputClass} cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${errors.physicalAddress ? 'border-danger' : ''}`}
+                  className={`${inputClass} cursor-pointer disabled:bg-surface2 disabled:text-ink disabled:opacity-100 disabled:cursor-not-allowed ${errors.physicalAddress ? 'border-danger' : ''}`}
                 >
                   <option value="">{addr.quartiers.includes(form.quartier) ? '— Sélectionner —' : 'Choisir le quartier d’abord'}</option>
                   {addr.avenues.map((a) => (
@@ -2256,11 +2277,12 @@ const TaxpayerFormModal: React.FC<FormModalProps> = ({
         </form>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-line bg-surface2/40 flex items-center justify-between gap-2.5">
-          <span className="text-[12px] text-muted hidden sm:block">
+        <div className="px-7 py-4 border-t border-line bg-surface flex items-center justify-between gap-2.5 shadow-[0_-8px_20px_-16px_rgb(23_37_57/0.25)]">
+          <span className="text-[12px] text-muted hidden sm:flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-sage shrink-0" />
             {isCreate ? 'The taxpayer will appear on the municipal roll immediately.' : 'Changes are written to the audit ledger.'}
           </span>
-          <div className="flex items-center gap-2.5 ml-auto">
+          <div className="flex items-center gap-2.5 ml-auto shrink-0 [&_button]:whitespace-nowrap">
             <Button variant="ghost" size="md" onClick={onClose} disabled={submitting}>
               Cancel
             </Button>

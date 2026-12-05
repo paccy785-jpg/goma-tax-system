@@ -17,6 +17,7 @@ import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
@@ -31,11 +32,28 @@ import java.util.TimeZone;
 public class PrintStationService extends Service {
     private static final String CHANNEL = "print_station";
     private static final int NOTIF_ID = 6;
-    private static final long POLL_MS = 2500;
-    private static final long HEARTBEAT_MS = 30_000;
+    /*
+     * Firestore bills every query at least one document read, even when no job
+     * is waiting. Asking every 2.5 s cost ~34,500 reads a day per T6 — more than
+     * half the daily free quota for one terminal. The station now asks:
+     *  - every 3 s while receipts are being printed (and for 3 min after one),
+     *  - every 10 s otherwise during office hours,
+     *  - every 60 s at night,
+     * which is ~5,600 reads a day, and reports itself online every 5 min
+     * instead of every 30 s (288 writes a day instead of 2,880).
+     */
+    private static final long POLL_BUSY_MS = 3_000;
+    private static final long POLL_IDLE_MS = 10_000;
+    private static final long POLL_NIGHT_MS = 60_000;
+    /** How long the station keeps asking quickly after its last receipt. */
+    private static final long BUSY_WINDOW_MS = 3 * 60_000;
+    /** Office hours (local time) — outside them the station asks once a minute. */
+    private static final int DAY_START_HOUR = 6;
+    private static final int DAY_END_HOUR = 20;
+    private static final long HEARTBEAT_MS = 5 * 60_000;
     /** A job left waiting longer than this (T6 off for hours) is not printed any more. */
     private static final long MAX_JOB_AGE_MS = 12L * 60 * 60 * 1000;
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = "1.3.0";
 
     private static volatile boolean running;
     private Thread worker;
@@ -88,7 +106,10 @@ public class PrintStationService extends Service {
         Prefs prefs = new Prefs(this);
         FirestoreRest fs = new FirestoreRest(this);
         long lastBeat = 0;
-        long backoff = POLL_MS;
+        // Ask quickly right after start, as after a receipt.
+        long lastActivity = System.currentTimeMillis();
+        long backoff = POLL_BUSY_MS;
+        long wait;
         AppLog.add("Réception des reçus démarrée — " + prefs.stationName());
         while (running) {
             try {
@@ -98,22 +119,34 @@ public class PrintStationService extends Service {
                     lastBeat = now;
                     AppLog.setStatus("En ligne — en attente des reçus");
                 }
-                for (Job job : pendingJobs(fs, prefs)) {
+                List<Job> jobs = pendingJobs(fs, prefs);
+                for (Job job : jobs) {
                     process(fs, prefs, job);
                 }
-                backoff = POLL_MS;
+                if (!jobs.isEmpty()) lastActivity = System.currentTimeMillis();
+                backoff = POLL_BUSY_MS;
+                wait = pollDelay(lastActivity);
             } catch (Exception e) {
                 AppLog.setStatus("Hors ligne — nouvelle tentative…");
                 AppLog.add("Erreur : " + e.getMessage());
-                backoff = Math.min(backoff * 2, 30_000);
+                backoff = Math.min(backoff * 2, 60_000);
                 lastBeat = 0;
+                wait = backoff;
             }
             try {
-                Thread.sleep(backoff);
+                Thread.sleep(wait);
             } catch (InterruptedException e) {
                 break;
             }
         }
+    }
+
+    /** How long to wait before asking Firestore for jobs again. */
+    static long pollDelay(long lastActivity) {
+        long now = System.currentTimeMillis();
+        if (now - lastActivity < BUSY_WINDOW_MS) return POLL_BUSY_MS;
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        return hour >= DAY_START_HOUR && hour < DAY_END_HOUR ? POLL_IDLE_MS : POLL_NIGHT_MS;
     }
 
     /** printStations/{id}: this T6, online now. */
@@ -233,7 +266,7 @@ public class PrintStationService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL)
                 : new Notification.Builder(this);
-        return b.setContentTitle("T6 Print Station")
+        return b.setContentTitle(getString(R.string.app_name))
                 .setContentText(text)
                 .setSmallIcon(R.drawable.ic_print)
                 .setContentIntent(open)

@@ -9,6 +9,7 @@ import {
   onSnapshot,
   type Unsubscribe 
 } from 'firebase/firestore';
+import { readShared } from './liveQuery';
 import { db, handleFirestoreError, OperationType } from '../firebase/config';
 import { emitGlobalToast } from '../contexts/ToastContext';
 import { 
@@ -109,7 +110,7 @@ function normalizeCertificateList(certs: BusinessLicenseCertificate[]): Business
  */
 export async function getCertificates(): Promise<BusinessLicenseCertificate[]> {
   try {
-    const snapshot = await getDocs(collection(db, CERTIFICATES_COLLECTION));
+    const snapshot = await readShared(CERTIFICATES_COLLECTION, () => collection(db, CERTIFICATES_COLLECTION));
     return normalizeCertificateList(snapshot.docs.map((d) => d.data() as BusinessLicenseCertificate));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, CERTIFICATES_COLLECTION);

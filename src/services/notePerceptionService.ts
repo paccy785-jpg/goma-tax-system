@@ -8,6 +8,7 @@ import {
   runTransaction,
   Unsubscribe,
 } from 'firebase/firestore';
+import { listenCollection, docsByFieldDesc } from './liveQuery';
 import { db } from '../firebase/config';
 import { UserRole } from '../types';
 import { logAuditEvent } from './dbService';
@@ -503,8 +504,14 @@ export function subscribeToNotesPerception(
   /** How many notes to read — the reports ask for a larger window. */
   limitCount: number | null = null
 ): Unsubscribe {
-  return onSnapshot(
-    query(collection(db, NOTES_PERCEPTION_COLLECTION), orderBy('createdAt', 'desc'), ...(limitCount === null ? [] : [limit(limitCount)])),
+  return listenCollection(
+    {
+      key: NOTES_PERCEPTION_COLLECTION,
+      shared: limitCount === null,
+      sharedQuery: () => collection(db, NOTES_PERCEPTION_COLLECTION),
+      directQuery: () => query(collection(db, NOTES_PERCEPTION_COLLECTION), orderBy('createdAt', 'desc'), ...(limitCount === null ? [] : [limit(limitCount)])),
+      order: (s) => docsByFieldDesc(s, 'createdAt'),
+    },
     (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as NotePerception), id: d.id }))),
     (err) => {
       console.warn('[NotesPerception] Listener error:', err);

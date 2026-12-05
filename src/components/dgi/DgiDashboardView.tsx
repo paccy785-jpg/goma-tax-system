@@ -191,7 +191,7 @@ export const DgiDashboardView: React.FC<{
           {
             label: `Collected — ${MONTH_NAMES_EN[now.getMonth()]}`,
             value: loading ? '...' : collectedValue,
-            trend: `${month.count} receipts`,
+            trend: `${month.count} receipt${month.count === 1 ? '' : 's'}`,
             trendType: 'sage',
             subline: 'By receipt date, per currency',
             icon: <DollarSign className="w-4 h-4 text-sage" />,
@@ -309,7 +309,7 @@ export const DgiDashboardView: React.FC<{
         title="Recent Tax Receipts"
         subtitle="Latest receipts recorded by the accountant"
         actions={
-          <Button variant="ghost" size="sm" onClick={() => onNavigate('bank-agent')}>
+          <Button variant="ghost" size="sm" onClick={() => onNavigate('payments')}>
             View Full Ledger
           </Button>
         }
@@ -370,7 +370,7 @@ export const DgiDashboardView: React.FC<{
                       {montantsPayesOf(p, calculs).length > 0 ? <Badge variant="sage">Paid</Badge> : <Badge variant="warn">No amount</Badge>}
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <Button variant="ghost" size="sm" onClick={() => onNavigate('bank-agent')} icon={<Eye className="w-3.5 h-3.5" />}>
+                      <Button variant="ghost" size="sm" onClick={() => onNavigate('payments')} icon={<Eye className="w-3.5 h-3.5" />}>
                         View
                       </Button>
                     </td>

@@ -13,7 +13,12 @@ test('complete ledger waits for every source and retains more than 5,000 receipt
   h.emit(names.at(-1)!);
   assert.equal(states.at(-1).sources.payments.length, 5001);
   assert.equal(states.at(-1).loading, false);
-  stop(); assert.equal(h.listeners.size, 0);
+  stop();
+  // The listeners stay open for the next screen that needs the same records…
+  assert.equal(h.listeners.size, names.length);
+  // …and close once released.
+  h.api.releaseIdleSharedQueries();
+  assert.equal(h.listeners.size, 0);
 });
 test('cached totals remain marked until every source is confirmed by the server', async () => {
   const h = await serviceHarness('src/services/revenueSources.ts');

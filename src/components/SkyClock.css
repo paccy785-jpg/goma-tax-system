@@ -1,0 +1,268 @@
+/* ── Sky clock: live sky over Goma + odometer digits ─────────────────────── */
+.sky-clock {
+  display: none;
+  flex: none;
+  font-family: var(--font-display);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+@media (min-width: 48rem) {
+  .sky-clock { display: block; }
+}
+
+.sky-clock__case {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 62px;
+  padding: 5px 16px 5px 5px;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 100% 0%, oklch(68% 0.14 42 / 0.22), transparent 60%),
+    linear-gradient(150deg, oklch(34% 0.058 258), oklch(24% 0.045 260));
+  border: 1px solid oklch(100% 0 0 / 0.1);
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.14),
+    0 1px 2px oklch(20% 0.04 260 / 0.25),
+    0 10px 24px -10px oklch(22% 0.05 260 / 0.55);
+}
+
+/* ── Spinning 3D logo ───────────────────────────────────────────────────── */
+.sky-clock__stage {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 92px;
+  height: 52px;
+  border-radius: 12px;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 60% 70% at 50% 55%, oklch(62% 0.16 40 / 0.28), transparent 70%),
+    radial-gradient(ellipse at 50% 0%, oklch(45% 0.06 255), transparent 75%),
+    linear-gradient(180deg, oklch(26% 0.045 258), oklch(19% 0.04 262));
+  box-shadow: inset 0 0 0 1px oklch(100% 0 0 / 0.1), inset 0 2px 8px oklch(0% 0 0 / 0.45);
+}
+
+/* Soft breathing halo behind the mark */
+.sky-clock__glow {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: radial-gradient(circle, oklch(70% 0.17 42 / 0.55), oklch(62% 0.16 38 / 0.12) 55%, transparent 72%);
+  filter: blur(2px);
+  animation: sky-logo-breathe 3.5s ease-in-out infinite;
+}
+@keyframes sky-logo-breathe {
+  0%, 100% { opacity: 0.6; scale: 0.92; }
+  50% { opacity: 1; scale: 1.08; }
+}
+
+/* Shadow on the floor, narrowing as the tile turns edge-on */
+.sky-clock__floor {
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 36px;
+  height: 5px;
+  margin-left: -18px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, oklch(0% 0 0 / 0.55), transparent 70%);
+  animation: sky-logo-shadow 7s linear infinite;
+}
+@keyframes sky-logo-shadow {
+  0%, 50%, 100% { scale: 1 1; }
+  25%, 75% { scale: 0.32 1; }
+}
+
+.sky-clock__scene {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 260px;
+  transform-style: preserve-3d;
+}
+
+/* A thin orbit with one spark circling the mark (passes behind it) */
+.sky-clock__orbit-ring {
+  position: absolute;
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  border: 1px solid oklch(100% 0 0 / 0.14);
+  transform: rotateX(76deg);
+  transform-style: preserve-3d;
+  animation: sky-logo-orbit 4.2s linear infinite;
+}
+@keyframes sky-logo-orbit {
+  from { transform: rotateX(76deg) rotateZ(0deg); }
+  to { transform: rotateX(76deg) rotateZ(360deg); }
+}
+.sky-clock__spark {
+  position: absolute;
+  top: -2.5px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: #ffe2c2;
+  box-shadow: 0 0 6px 2px oklch(78% 0.14 55 / 0.9);
+  transform: rotateX(-76deg);
+}
+
+/* The tile itself: two faces and a stack of slices for a solid edge */
+.sky-clock__logo {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  transform-style: preserve-3d;
+  animation: sky-logo-spin 7s linear infinite;
+}
+@keyframes sky-logo-spin {
+  from { transform: rotateX(-12deg) rotateY(0deg); }
+  to { transform: rotateX(-12deg) rotateY(360deg); }
+}
+.sky-clock__slice,
+.sky-clock__face {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+}
+.sky-clock__slice {
+  background: linear-gradient(135deg, oklch(52% 0.16 36), oklch(38% 0.12 30));
+}
+.sky-clock__face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  backface-visibility: hidden;
+  color: #fff;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  text-shadow: 0 1px 1px oklch(30% 0.1 30 / 0.6);
+  background: linear-gradient(135deg, oklch(66% 0.18 42) 0%, oklch(55% 0.17 32) 55%, oklch(45% 0.14 30) 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), inset 0 -2px 3px oklch(30% 0.1 30 / 0.35);
+}
+.sky-clock__face--front { transform: translateZ(3.5px); }
+.sky-clock__face--back { transform: rotateY(180deg) translateZ(3.5px); }
+
+/* Gloss: a light band sweeping across the face as it turns */
+.sky-clock__face::after {
+  content: '';
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(115deg, transparent 38%, rgb(255 255 255 / 0.55) 50%, transparent 62%);
+  animation: sky-logo-gloss 7s linear infinite;
+}
+.sky-clock__face--back::after { animation-delay: -3.5s; }
+@keyframes sky-logo-gloss {
+  0%, 100% { translate: -60% 0; }
+  50% { translate: 60% 0; }
+}
+
+/* ── Readout ────────────────────────────────────────────────────────────── */
+.sky-clock__readout {
+  min-width: 150px;
+  white-space: nowrap;
+  color: #fff7ec;
+}
+.sky-clock__time {
+  display: flex;
+  align-items: baseline;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 2px oklch(10% 0.03 260 / 0.6);
+}
+.sky-clock__colon {
+  margin-inline: 1px;
+  translate: 0 -2px;
+  animation: sky-blink 1s steps(1, end) infinite;
+}
+@keyframes sky-blink {
+  50% { opacity: 0.35; }
+}
+.sky-clock__seconds {
+  display: inline-flex;
+  margin-left: 4px;
+  font-size: 15px;
+  color: oklch(80% 0.12 55);
+}
+.sky-clock__time small {
+  margin-left: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: oklch(85% 0.03 250);
+}
+
+/* Odometer wheels */
+.sky-clock__wheel {
+  display: inline-block;
+  height: 1em;
+  overflow: hidden;
+  line-height: 1;
+}
+.sky-clock__strip {
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.55s cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+.sky-clock__strip > span {
+  display: block;
+  height: 1em;
+  text-align: center;
+}
+
+.sky-clock__date {
+  margin-top: 4px;
+  font-size: 10.5px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: oklch(90% 0.015 250);
+}
+.sky-clock__status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 10.5px;
+  line-height: 1;
+  color: oklch(80% 0.11 60);
+}
+.sky-clock__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffb057;
+  box-shadow: 0 0 6px #ffb057;
+}
+.sky-clock__dot--rise {
+  background: #9fc3ff;
+  box-shadow: 0 0 6px #9fc3ff;
+}
+
+@media (min-width: 64rem) and (max-width: 72rem) {
+  .sky-clock__stage { display: none; }
+  .sky-clock__case { padding-left: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sky-clock *,
+  .sky-clock *::before,
+  .sky-clock *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

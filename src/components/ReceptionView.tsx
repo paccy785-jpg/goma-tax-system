@@ -408,7 +408,7 @@ export const ReceptionView: React.FC<ReceptionViewProps> = ({ userRole }) => {
         columns={4}
         className="mt-0"
         items={[
-          { label: 'Waiting now', value: String(metrics.waiting), trend: metrics.waiting > 0 ? `Avg ${formatWait(metrics.waitingNow)}` : 'Clear', trendType: metrics.longest >= 30 ? 'danger' : metrics.waiting > 0 ? 'warn' : 'sage', subline: 'Live queue', icon: <Clock3 className="w-4 h-4" /> },
+          { label: 'Waiting now', value: String(metrics.waiting), trend: metrics.waiting > 0 ? `Avg ${formatWait(metrics.waitingNow)}` : 'All clear', trendType: metrics.longest >= 30 ? 'danger' : metrics.waiting > 0 ? 'warn' : 'sage', subline: 'Live queue', icon: <Clock3 className="w-4 h-4" /> },
           { label: 'Longest wait', value: metrics.waiting > 0 ? formatWait(metrics.longest) : '—', subline: 'Oldest ticket in room', icon: <Timer className="w-4 h-4" /> },
           { label: 'At counters', value: String(metrics.inService), subline: 'Being served now', icon: <UserCheck className="w-4 h-4" /> },
           { label: 'Served today', value: String(metrics.servedToday), trend: metrics.avgWait > 0 ? `Avg wait ${formatWait(metrics.avgWait)}` : undefined, trendType: 'muted', subline: 'Completed visits', icon: <CheckCircle2 className="w-4 h-4" /> },

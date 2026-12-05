@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Calculator, Check, FileText, Plus, Save, Search, Wallet, X } from 'lucide-react';
+import { AlertCircle, Calculator, Check, FileText, Plus, Save, Search, X } from 'lucide-react';
 import { Button, EmptyState, MetricStrip, Panel } from '../ui';
 import { DEVISES, type Devise } from '../../services/nomenclatureService';
 import {
@@ -173,19 +173,6 @@ export const DgiCalculImpotView: React.FC<{ canModify: boolean; taxpayers: Busin
     return { count: rows.length, lignes, usd: Math.round(usd * 100) / 100, cdf: Math.round(cdf * 100) / 100 };
   }, [rows]);
 
-  /** The total, in each currency it was declared in ("0$" when nothing yet). */
-  const totalValue =
-    kpi.cdf > 0 && kpi.usd > 0 ? (
-      <span className="flex flex-col gap-0.5">
-        <span>{formatMontant({ montant: kpi.cdf, devise: 'CDF' })}</span>
-        <span>{formatMontant({ montant: kpi.usd, devise: 'USD' })}</span>
-      </span>
-    ) : kpi.cdf > 0 ? (
-      formatMontant({ montant: kpi.cdf, devise: 'CDF' })
-    ) : (
-      formatMontant({ montant: kpi.usd, devise: 'USD' })
-    );
-
   const td = 'px-4 py-3 align-top text-xs text-ink';
 
   /** Calculs whose taxpayer name contains every word typed (accents and case ignored). */
@@ -197,7 +184,7 @@ export const DgiCalculImpotView: React.FC<{ canModify: boolean; taxpayers: Busin
   return (
     <>
       <MetricStrip
-        columns={2}
+        columns={1}
         className="!mt-0"
         items={[
           {
@@ -208,18 +195,11 @@ export const DgiCalculImpotView: React.FC<{ canModify: boolean; taxpayers: Busin
             subline: 'Calculs d’impôt enregistrés',
             icon: <FileText className="w-4 h-4 text-accent" />,
           },
-          {
-            label: 'Montant des déclarations',
-            value: loading ? '…' : totalValue,
-            trendType: 'muted',
-            subline: 'Total de l’impôt total dû, par devise',
-            icon: <Wallet className="w-4 h-4 text-accent" />,
-          },
         ]}
       />
 
       <Panel
-        title={<span data-no-i18n className="text-[13px] tracking-[0.03em]">DECLARATION MENSUELLE DES IMPÔTS PROFESSIONNEL ET EXCEPTIONNEL SUR LES RÉMUNÉRATIONS</span>}
+        title={<span className="text-[13px] tracking-[0.03em]">DECLARATION MENSUELLE DES IMPÔTS PROFESSIONNEL ET EXCEPTIONNEL SUR LES RÉMUNÉRATIONS</span>}
         padding="none"
         actions={
           canModify ? (
@@ -270,7 +250,7 @@ export const DgiCalculImpotView: React.FC<{ canModify: boolean; taxpayers: Busin
           </div>
         ) : (
           <div className="overflow-x-auto scrollbar-thin">
-            <table className="premium-table w-full text-left border-collapse font-sans">
+            <table className="premium-table premium-table--grid w-full text-left border-collapse font-sans">
               <thead>
                 <tr className="border-b border-line bg-surface2/50">
                   {TABLE_HEADERS.map((h) => (

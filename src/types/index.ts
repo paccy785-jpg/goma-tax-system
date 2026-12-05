@@ -231,6 +231,7 @@ export interface AuditLog {
     | 'RecurringExpense'
     | 'Reception'
     | 'Announcement'
+    | 'FieldAgent'
     | 'ScheduleEvent'
     | 'TaxCalculation'
     | 'RevenueDeclaration'
@@ -1245,6 +1246,7 @@ export type NavigationItem =
   | 'expenses'
   | 'reception'
   | 'announcements'
+  | 'field-agents'
   | 'verify-receipt'
   | 'certificates'
   | 'reports'
@@ -1711,6 +1713,43 @@ export function normalizeBoardCategory(val?: string | null): BoardCategory {
     (c) => c.toLowerCase() === val.toLowerCase().trim()
   );
   return found || 'Announcement';
+}
+
+// ==========================================
+// FIELD AGENTS (OFFICERS ASSIGNED TO FIELD DUTY)
+// ==========================================
+
+export type FieldAgentStatus = 'Active' | 'On Leave' | 'Inactive';
+
+export const FIELD_AGENT_STATUSES: FieldAgentStatus[] = ['Active', 'On Leave', 'Inactive'];
+
+/** A tax officer deployed to field duty (taxpayer visits, patrols, notices). */
+export interface FieldAgent {
+  id: string;
+  /** Full name of the agent. */
+  fullName: string;
+  /** Staff / matricule number. */
+  matricule: string;
+  phone: string;
+  /** Optional email address. */
+  email?: string;
+  /** Town / commune / zone the agent covers. */
+  assignedZone: string;
+  /** Field duty the agent handles, e.g. "Contrôle fiscal". */
+  specialty: string;
+  status: FieldAgentStatus;
+  /** ISO timestamp of the agent's first deployment. */
+  joinedAt: string;
+  createdAt: string;
+  updatedAt?: string;
+  createdBy: string;
+  createdByName: string;
+}
+
+export function normalizeFieldAgentStatus(val?: string | null): FieldAgentStatus {
+  if (!val) return 'Active';
+  const found = FIELD_AGENT_STATUSES.find((s) => s.toLowerCase() === val.toLowerCase().trim());
+  return found || 'Active';
 }
 
 // ==========================================

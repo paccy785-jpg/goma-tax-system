@@ -13,10 +13,11 @@ import { SettingsTab, SettingsView } from './SettingsView';
 import { UsersView } from './UsersView';
 import { ReceptionView } from './ReceptionView';
 import { AnnouncementBoardView } from './AnnouncementBoardView';
+import { FieldAgentsView } from './FieldAgentsView';
 import { PayrollView } from './PayrollView';
 import { ExpensesView } from './ExpensesView';
 import { DgiDashboardView } from './dgi/DgiDashboardView';
-import { DgiAccountantView } from './dgi/DgiAccountantView';
+import { DgiAccountantView, DgiPaymentHistoryView } from './dgi/DgiAccountantView';
 import { DgiDeclarationsView } from './dgi/DgiDeclarationsView';
 import { DgiTaxpayerProfileView } from './dgi/DgiTaxpayerProfileView';
 import { ensureAddressRegistrySeeded } from '../services/addressService';
@@ -56,7 +57,7 @@ interface DgiPortalViewProps {
  *               Avenue) the enrolment card's address dropdowns read
  * - users:      Users — the DGI portal's own accounts
  */
-const DGI_TABS: NavigationItem[] = ['reception', 'announcements', 'dashboard', 'businesses', 'declarations', 'bank-agent', 'taxpayer-profile', 'payroll', 'expenses', 'settings', 'users'];
+const DGI_TABS: NavigationItem[] = ['reception', 'announcements', 'field-agents', 'dashboard', 'businesses', 'declarations', 'bank-agent', 'payments', 'taxpayer-profile', 'payroll', 'expenses', 'settings', 'users'];
 
 /**
  * Settings subtabs in the DGI portal: the address hierarchy, and the
@@ -88,7 +89,12 @@ export const DgiPortalView: React.FC<DgiPortalViewProps> = ({ onSwitchPortal, ro
     if (userRole === 'Admin') void ensureAddressRegistrySeeded();
   }, [userRole]);
 
-  const permitted = rolePermissions?.[userRole] || DEFAULT_ROLE_PERMISSIONS[userRole] || [];
+  // Payment History was a subtab of Accountant: whoever may open Accountant
+  // keeps seeing it, now as its own tab right below.
+  const basePermitted = rolePermissions?.[userRole] || DEFAULT_ROLE_PERMISSIONS[userRole] || [];
+  const permitted: NavigationItem[] =
+    basePermitted.includes('bank-agent') && !basePermitted.includes('payments') ? [...basePermitted, 'payments'] : basePermitted;
+  const dgiRolePermissions = { ...(rolePermissions || DEFAULT_ROLE_PERMISSIONS), [userRole]: permitted } as RolePermissionsMap;
   const tabs = DGI_TABS.filter((tab) => permitted.includes(tab));
   if (tabs.length === 0) return <DgiUnderConstruction onSwitchPortal={onSwitchPortal} />;
   const effectiveView = tabs.includes(currentView) ? currentView : tabs[0];
@@ -102,7 +108,7 @@ export const DgiPortalView: React.FC<DgiPortalViewProps> = ({ onSwitchPortal, ro
         userRole={userRole}
         isMobileOpen={isMobileOpen}
         onCloseMobile={() => setIsMobileOpen(false)}
-        rolePermissions={rolePermissions}
+        rolePermissions={dgiRolePermissions}
         brand={DGI_BRAND}
         items={DGI_TABS}
       />
@@ -147,6 +153,8 @@ export const DgiPortalView: React.FC<DgiPortalViewProps> = ({ onSwitchPortal, ro
             {effectiveView === 'expenses' && <ExpensesView userRole={userRole} />}
             {/* Announcement Board — the same module as on DPRNK. */}
             {effectiveView === 'announcements' && <AnnouncementBoardView userRole={userRole} />}
+            {/* Field Agents — right below the Announcement Board, on this portal's database. */}
+            {effectiveView === 'field-agents' && <FieldAgentsView userRole={userRole} />}
             {/* Reception — the same module as on DPRNK. */}
             {effectiveView === 'reception' && <ReceptionView userRole={userRole} />}
             {/* Declarations — the Calcul d'impôt subtab. */}
@@ -172,6 +180,8 @@ export const DgiPortalView: React.FC<DgiPortalViewProps> = ({ onSwitchPortal, ro
                 }}
               />
             )}
+            {/* Payment History — right below Accountant: every payment recorded there. */}
+            {effectiveView === 'payments' && <DgiPaymentHistoryView />}
             {effectiveView === 'settings' && (
               <SettingsView
                 tabs={DGI_SETTINGS_TABS}

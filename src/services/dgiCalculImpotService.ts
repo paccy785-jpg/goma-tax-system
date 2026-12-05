@@ -1,4 +1,5 @@
 import { collection, doc, getDocs, onSnapshot, orderBy, query, setDoc, Unsubscribe, where } from 'firebase/firestore';
+import { listenCollection, docsByFieldDesc } from './liveQuery';
 import { db } from '../firebase/config';
 import { UserRole } from '../types';
 import { logAuditEvent } from './dbService';
@@ -144,8 +145,14 @@ export function subscribeToDgiCalculsImpot(
   onData: (rows: DgiCalculImpot[]) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
-  return onSnapshot(
-    query(collection(db, DGI_CALCULS_IMPOT_COLLECTION), orderBy('createdAt', 'desc')),
+  return listenCollection(
+    {
+      key: DGI_CALCULS_IMPOT_COLLECTION,
+      shared: true,
+      sharedQuery: () => collection(db, DGI_CALCULS_IMPOT_COLLECTION),
+      directQuery: () => query(collection(db, DGI_CALCULS_IMPOT_COLLECTION), orderBy('createdAt', 'desc')),
+      order: (s) => docsByFieldDesc(s, 'createdAt'),
+    },
     (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as DgiCalculImpot), id: d.id }))),
     (err) => {
       console.warn('[DgiCalculImpot] Listener error:', err);

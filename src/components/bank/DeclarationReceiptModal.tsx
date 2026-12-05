@@ -16,6 +16,8 @@ import { formatMoney } from '../../utils/money';
 import { Button } from '../ui';
 import { DepartementFinancesSeal } from '../DepartementFinancesSeal';
 import { printOnePage } from '../../utils/printOnePage';
+import type { PublicReceiptContent } from '../../services/publicReceiptService';
+import { ReceiptQrBlock, useReceiptQr } from '../receipts/ReceiptQr';
 
 const KIND_FULL: Record<PaymentReceipt['kind'], string> = {
   foncier: 'Impôt foncier (IF)',
@@ -37,11 +39,44 @@ const frDateTime = (iso?: string) =>
     : '—';
 const capFirst = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
+const RECEIPT_NOTE =
+  'Ce reçu atteste que le paiement ci-dessus a été confirmé par la banque. Une confirmation enregistrée ne peut être ni modifiée ni annulée.';
+
+/**
+ * The receipt's public page — the same lines as the receipt on screen and on
+ * paper — opened by scanning its QR code.
+ */
+export function declarationReceiptContent(c: PaymentReceipt): PublicReceiptContent {
+  return {
+    receiptNumber: receiptNumberOf(c),
+    numberLine: `N° ${receiptNumberOf(c)}`,
+    title: 'Reçu de paiement',
+    dateLine: frDate(c.confirmedAt),
+    office: 'Direction Provinciale des Recettes du Nord-Kivu (DPR-NK)',
+    statusLine: 'Paiement confirmé par la banque',
+    rows: [
+      { label: 'Contribuable', value: c.contribuableName || '—' },
+      { label: 'NIF', value: c.contribuableNif || 'Non renseigné' },
+      { label: 'Impôt', value: KIND_FULL[c.kind] || c.kind },
+      { label: objetLabel(c), value: c.detail || '—' },
+      { label: dateLabel(c), value: frDate(c.declaredAt) },
+      { label: 'Mode de paiement', value: c.modePaiement || 'Non renseigné' },
+      { label: 'Référence bancaire', value: c.reference || '—' },
+      { label: 'Confirmé le', value: frDateTime(c.confirmedAt) },
+      { label: 'Confirmé par', value: c.confirmedByName || '—' },
+    ],
+    amounts: [{ amount: formatMoney(c.amountUSD), words: capFirst(amountInFrenchWords(c.amountUSD)) }],
+    note: RECEIPT_NOTE,
+    voided: false,
+  };
+}
+
 /**
  * The receipt as the T6 prints it: the same content as the receipt on screen,
- * line by line, laid out by the T6 for its paper width.
+ * line by line, laid out by the T6 for its paper width. With `qrUrl`, the QR
+ * code of the receipt's public page closes the receipt.
  */
-export function declarationReceiptLines(c: PaymentReceipt): ReceiptLine[] {
+export function declarationReceiptLines(c: PaymentReceipt, qrUrl?: string): ReceiptLine[] {
   const number = receiptNumberOf(c);
   return [
     { k: 'text', text: 'RÉPUBLIQUE DÉMOCRATIQUE DU CONGO', align: 'center', bold: true },
@@ -70,10 +105,14 @@ export function declarationReceiptLines(c: PaymentReceipt): ReceiptLine[] {
     { k: 'text', text: formatMoney(c.amountUSD), align: 'center', bold: true, size: 2 },
     { k: 'text', text: `En toutes lettres : ${capFirst(amountInFrenchWords(c.amountUSD))}`, align: 'center' },
     { k: 'rule' },
-    {
-      k: 'text',
-      text: 'Ce reçu atteste que le paiement ci-dessus a été confirmé par la banque. Une confirmation enregistrée ne peut être ni modifiée ni annulée.',
-    },
+    { k: 'text', text: RECEIPT_NOTE },
+    ...(qrUrl
+      ? ([
+          { k: 'space' },
+          { k: 'qr', text: qrUrl },
+          { k: 'text', text: 'Scannez pour vérifier ce reçu', align: 'center' },
+        ] as ReceiptLine[])
+      : []),
   ];
 }
 
@@ -114,6 +153,9 @@ export const DeclarationReceiptModal: React.FC<{
 }> = ({ confirmation, onClose }) => {
   const sheetRef = useRef<HTMLDivElement>(null);
   const { userProfile } = useAuth();
+
+  // The QR code: the link to this receipt's public page.
+  const qr = useReceiptQr(confirmation ? confirmation.id : null, confirmation ? declarationReceiptContent(confirmation) : null);
 
   // The T6 terminals running the Print Station app, and which one prints.
   const [stations, setStations] = useState<PrintStation[]>([]);
@@ -170,10 +212,13 @@ export const DeclarationReceiptModal: React.FC<{
     setSendError('');
     setJob(null);
     try {
+      // The QR code goes on the paper too; a receipt whose page could not be
+      // created still prints, without it.
+      const qrUrl = qr.url || (await qr.ensure().catch(() => ''));
       const id = await sendPrintJob({
         station,
         title: `Reçu ${number}`,
-        lines: declarationReceiptLines(c),
+        lines: declarationReceiptLines(c, qrUrl),
         source: { kind: 'declarationReceipt', ref: number },
         actor: { uid: userProfile.uid, displayName: userProfile.displayName },
       });
@@ -291,10 +336,13 @@ export const DeclarationReceiptModal: React.FC<{
               </div>
             </div>
 
-            <p className="mt-8 text-[11px] text-slate-500 leading-relaxed">
-              Ce reçu atteste que le paiement ci-dessus a été confirmé par la banque. Une confirmation
-              enregistrée ne peut être ni modifiée ni annulée.
-            </p>
+            <div className="mt-8 flex items-end justify-between gap-6">
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Ce reçu atteste que le paiement ci-dessus a été confirmé par la banque. Une confirmation
+                enregistrée ne peut être ni modifiée ni annulée.
+              </p>
+              <ReceiptQrBlock qrDataUrl={qr.qrDataUrl} error={qr.error} receiptNumber={number} />
+            </div>
           </div>
         </div>
 

@@ -8,6 +8,7 @@ import {
   setDoc,
   Unsubscribe,
 } from 'firebase/firestore';
+import { listenCollection, docsByFieldDesc } from './liveQuery';
 import { db } from '../firebase/config';
 import { PropertyMeasureKind, UserRole } from '../types';
 import { roundMoney } from '../utils/frenchNumber';
@@ -216,8 +217,14 @@ export function subscribeToFoncierCalculations(
     orderBy('createdAt', 'desc'),
     ...(limitCount === null ? [] : [limit(limitCount)])
   );
-  return onSnapshot(
-    q,
+  return listenCollection(
+    {
+      key: FONCIER_CALCULATIONS_COLLECTION,
+      shared: limitCount === null,
+      sharedQuery: () => collection(db, FONCIER_CALCULATIONS_COLLECTION),
+      directQuery: () => q,
+      order: (s) => docsByFieldDesc(s, 'createdAt'),
+    },
     (snapshot) =>
       onData(snapshot.docs.map((d) => ({ ...(d.data() as FoncierCalculation), id: d.id }))),
     (err) => {

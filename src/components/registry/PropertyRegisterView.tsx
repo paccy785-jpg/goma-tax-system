@@ -10,7 +10,6 @@ import {
   Home,
   Store,
   Warehouse,
-  Tag,
   Check,
   AlertTriangle,
   FileCheck2,
@@ -26,15 +25,12 @@ import {
   Note1Code,
   Note2Code,
   Note3Code,
-  NoteGroup,
-  NoteCodeEntry,
   NOTEZ1_CODES,
-  NOTEZ2_CODES,
-  NOTEZ3_CODES,
   NOTEZ_BY_CODE,
   natureDisplay,
   natureCode,
   impliedNote3Code,
+  resolveNote1Code,
   Assessment,
   TaxType,
   AddressRegistry,
@@ -45,6 +41,7 @@ import {
   CADASTRAL_COLUMNS,
   computeMontantImpot,
   groupParcelsByOwner,
+  countParcelOwners,
 } from '../../services/propertyService';
 import {
   subscribeToAddressRegistry,
@@ -552,36 +549,40 @@ export const PropertyRegisterView: React.FC<PropertyRegisterViewProps> = ({ user
 
   return (
     <div className="space-y-8 font-sans">
-      {/*
-        The registry header above this subtab already carries the section title
-        and description, so the cadastral view contributes only its actions.
-      */}
-      <div className="flex items-center justify-end gap-2.5 flex-wrap">
-        {canAdd && (
-          <Button
-            variant="primary"
-            size="md"
-            icon={<Plus className="w-4 h-4" />}
-            onClick={() => setIsFormOpen(true)}
-          >
-            Add Property
-          </Button>
-        )}
-      </div>
-
       <MetricStrip
-        columns={1}
+        columns={2}
         items={[{
           label: 'Registered Properties',
           value: parcelsLoading ? '…' : parcelsError ? '—' : parcels.length.toLocaleString('fr-FR'),
           subline: parcelsError ? 'Unable to load property count' : 'Complete property register',
           trendType: 'muted',
           icon: <Building2 className="w-4 h-4" />,
+        }, {
+          // Every proprietor with at least one property saved, counted once.
+          label: 'Registered Property Owners',
+          value: parcelsLoading ? '…' : parcelsError ? '—' : countParcelOwners(parcels).toLocaleString('fr-FR'),
+          subline: parcelsError ? 'Unable to load owner count' : 'Owners with at least one property',
+          trendType: 'muted',
+          icon: <Users className="w-4 h-4" />,
         }]}
       />
 
+      {/* The register's table — "Add Property" sits in its header, on the
+          line of the "Displaying … registered properties" count. */}
       <Panel
         subtitle={`Displaying ${filtered.length} of ${parcels.length} registered properties`}
+        actions={
+          canAdd ? (
+            <Button
+              variant="primary"
+              size="md"
+              icon={<Plus className="w-4 h-4" />}
+              onClick={() => setIsFormOpen(true)}
+            >
+              Add Property
+            </Button>
+          ) : undefined
+        }
         padding="none"
       >
         {/* Filters */}
@@ -1122,6 +1123,10 @@ function contributorOptionLabel(b: Business): string {
   return nif ? `${label} • ${nif}` : label;
 }
 
+/** The icon tile beside each section title of the declaration card. */
+const SECTION_ICON_TILE =
+  'w-8 h-8 rounded-[10px] bg-accent-soft text-accent flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgb(255_255_255/0.6)]';
+
 /** Labelled input used across the declaration form. */
 const FormField: React.FC<{
   label: string;
@@ -1132,18 +1137,18 @@ const FormField: React.FC<{
   children: React.ReactNode;
 }> = ({ label, required, error, span, hint, children }) => (
   <div className={span ? 'sm:col-span-2' : ''}>
-    <label className="block text-xs font-semibold text-ink mb-1">
+    <label className="block text-[11px] font-bold uppercase tracking-[0.08em] text-muted mb-1.5">
       {label}
-      {required && <span className="text-danger"> *</span>}
+      {required && <span className="text-accent"> *</span>}
     </label>
     {children}
-    {hint && !error && <p className="text-[11px] text-muted mt-1 leading-relaxed">{hint}</p>}
-    {error && <p className="text-[12px] text-danger mt-1 font-medium">{error}</p>}
+    {hint && !error && <p className="text-[11px] text-muted mt-1.5 leading-relaxed">{hint}</p>}
+    {error && <p className="text-[12px] text-danger mt-1.5 font-medium">{error}</p>}
   </div>
 );
 
 const formInputClass =
-  'w-full px-3.5 py-2 bg-surface2 border border-line rounded-[10px] text-xs text-ink placeholder:text-muted focus:border-accent focus:outline-none transition-premium font-sans';
+  'w-full h-11 px-3.5 bg-surface border border-line rounded-[12px] text-[13px] text-ink placeholder:text-faint shadow-[inset_0_1px_2px_rgb(23_37_57/0.05)] hover:border-muted/40 focus:border-accent focus:ring-4 focus:ring-accent/10 focus:outline-none transition-premium font-sans';
 
 const emptyDraft = (): PropertyParcel => ({
   id: '',
@@ -1407,6 +1412,12 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
    */
   const ownerRequired = !isEdit || !!initialParcel?.ownerTaxpayerId;
 
+  /**
+   * NOTEZ 1 of this declaration — the Nature picked above, or, on a parcel
+   * filed before Nature carried the code, a nature that is itself a NOTEZ 1 code.
+   */
+  const effectiveNote1 = draft.note1Code || resolveNote1Code(draft.nature) || '';
+
   const validate = (): boolean => {
     const next: Record<string, string> = {};
     // An asset filed without an owner cannot be assessed, noticed or pursued —
@@ -1426,8 +1437,9 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
     if (!(draft.numeroParcelle || '').trim()) {
       next.numeroParcelle = 'Numéro de parcelle is required.';
     }
-    // NOTEZ is mandatory: the asset cannot be filed unclassified.
-    if (!draft.note1Code) next.note1Code = 'Select a Notez1 classification to file the declaration.';
+    // NOTEZ 1 is mandatory: the asset cannot be filed unclassified. It is
+    // answered by the Nature picker (its options are the NOTEZ 1 codes).
+    if (!effectiveNote1) next.note1Code = 'Select the nature of the property to file the declaration.';
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -1449,9 +1461,12 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
             // duty to file — the amount is assessed when a notice is raised.
             montantImpotUSD: 0,
           }),
-      // Unanswered optional groups are recorded as absent, never as blanks.
+      // NOTEZ 1 comes from the Nature picker; NOTEZ 3 follows from it (surface
+      // for villa, hotel, industry and factory, units for the rest). Unanswered
+      // optional groups are recorded as absent, never as blanks.
+      note1Code: effectiveNote1 as Note1Code,
       note2Code: (draft.note2Code || undefined) as Note2Code | undefined,
-      note3Code: (draft.note3Code || undefined) as Note3Code | undefined,
+      note3Code: (draft.note3Code || impliedNote3Code(effectiveNote1) || undefined) as Note3Code | undefined,
     });
     // The modal stays open with the officer's input intact when the write fails,
     // so a rejected declaration can be corrected rather than retyped.
@@ -1459,35 +1474,63 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs">
-      <div className="bg-surface rounded-[18px] border border-line shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/60 backdrop-blur-sm">
+      {/* Premium card, as Enroll a New Taxpayer: a navy header band, each
+          section on its own white card over a warm cream body, a pinned
+          footer — and every grey text in black (the muted and faint colours
+          are re-pointed to the ink colour for this card only). */}
+      <div
+        className="bg-paper rounded-[22px] border border-white/40 shadow-[0_30px_80px_-20px_rgb(15_23_42/0.55),0_0_0_1px_rgb(23_37_57/0.06)] w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        style={{ '--color-muted': 'var(--color-ink)', '--color-faint': 'var(--color-ink)' } as React.CSSProperties}
+      >
         {/* Header */}
-        <div className="px-6 py-4.5 border-b border-line flex items-center justify-between gap-3 bg-surface">
-          <div className="min-w-0">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent font-sans">
-              {isEdit ? 'Modification cadastrale' : 'Déclaration cadastrale'}
+        <div
+          className="relative px-7 py-5 flex items-center justify-between gap-3 text-white overflow-hidden"
+          style={{
+            background:
+              'radial-gradient(ellipse at 100% 0%, oklch(68% 0.14 42 / 0.32), transparent 60%), linear-gradient(150deg, oklch(34% 0.058 258) 0%, oklch(26.5% 0.045 260) 100%)',
+          }}
+        >
+          <div className="flex items-center gap-4 min-w-0">
+            <span className="w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 border border-white/15 bg-white/10 shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_6px_14px_-6px_rgb(0_0_0/0.5)]">
+              {isEdit ? (
+                <Pencil className="w-5 h-5" style={{ color: 'oklch(78% 0.12 45)' }} />
+              ) : (
+                <Building2 className="w-5 h-5" style={{ color: 'oklch(78% 0.12 45)' }} />
+              )}
             </span>
-            <h2 className="font-display text-lg font-bold text-ink tracking-tight">
-              {isEdit ? 'Edit Property' : 'Add Property'}
-            </h2>
+            <div className="min-w-0">
+              <span className="text-[11px] font-bold uppercase tracking-[0.18em] font-sans" style={{ color: 'oklch(78% 0.12 45)' }}>
+                {isEdit ? 'Modification cadastrale' : 'Déclaration cadastrale'}
+              </span>
+              <h2 className="font-display text-[22px] leading-tight font-bold text-white tracking-tight">
+                {isEdit ? 'Edit Property' : 'Add Property'}
+              </h2>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close form"
-            className="p-1.5 rounded-[8px] text-muted hover:text-ink hover:bg-surface2 transition-premium cursor-pointer shrink-0"
+            className="p-2 rounded-[10px] text-white/70 hover:text-white hover:bg-white/10 border border-transparent hover:border-white/15 transition-premium cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Body */}
-        <form id="add-property-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
+        {/* Body — each section sits on its own card. */}
+        <form
+          id="add-property-form"
+          onSubmit={handleSubmit}
+          className="flex-1 overflow-y-auto p-6 space-y-5 scrollbar-thin [&>div]:rounded-[16px] [&>div]:border [&>div]:border-line [&>div]:bg-surface [&>div]:p-5 [&>div]:shadow-[0_1px_2px_rgb(23_37_57/0.04),0_8px_24px_-16px_rgb(23_37_57/0.18)]"
+        >
           {/* 0. Propriétaire — who this asset is registered against. Placed first
               because every later section is read as a fact about that person. */}
           <div>
-            <div className="text-[12px] font-bold uppercase tracking-wider text-muted mb-3 flex items-center gap-1.5 border-b border-line pb-1.5">
-              <Users className="w-3.5 h-3.5 text-accent" />
+            <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-line text-[12px] font-bold uppercase tracking-[0.14em] text-ink">
+              <span className={SECTION_ICON_TILE}>
+                <Users className="w-3.5 h-3.5" />
+              </span>
               0. Propriétaire / Contribuable
             </div>
 
@@ -1620,8 +1663,10 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
 
           {/* 1. Cadastral location */}
           <div>
-            <div className="text-[12px] font-bold uppercase tracking-wider text-muted mb-3 flex items-center gap-1.5 border-b border-line pb-1.5">
-              <MapPinned className="w-3.5 h-3.5 text-accent" />
+            <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-line text-[12px] font-bold uppercase tracking-[0.14em] text-ink">
+              <span className={SECTION_ICON_TILE}>
+                <MapPinned className="w-3.5 h-3.5" />
+              </span>
               1. Localisation cadastrale
             </div>
             {/*
@@ -1631,7 +1676,7 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
               to find the next level.
             */}
             <div className="grid grid-cols-1 gap-4">
-              <FormField label="Nature">
+              <FormField label="Nature" required error={errors.note1Code}>
                 <select
                   value={draft.nature}
                   onChange={(e) => {
@@ -1649,17 +1694,16 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
                       ...(implied ? { note3Code: implied } : {}),
                     });
                   }}
-                  className={formInputClass}
+                  className={`${formInputClass} ${errors.note1Code ? 'border-danger' : ''}`}
                 >
                   <option value="">— Sélectionner —</option>
                   {draft.nature && !NOTEZ_BY_CODE.has(draft.nature) && (
                     <option value={draft.nature}>{natureDisplay(draft.nature)}</option>
                   )}
                   {/*
-                    NOTEZ 1 only. Notez2 and Notez3 are still captured, but by
-                    their own blocks further down the form — offering them here
-                    as well put the same three answers in two places and let one
-                    overwrite the other.
+                    NOTEZ 1 only — the card's only classification. Notez3 (the
+                    measurement basis) follows from it; the separate Notez1,
+                    Notez2 and Notez3 blocks were removed from the card.
                   */}
                   <optgroup label="NOTEZ 1 — Classification cadastrale">
                     {NOTEZ1_CODES.map((entry) => (
@@ -1691,7 +1735,7 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
                   value={addressIds.villeId}
                   onChange={(e) => selectAddress('ville', e.target.value)}
                   disabled={!hasAddressTree}
-                  className={`${formInputClass} cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed`}
+                  className={`${formInputClass} cursor-pointer disabled:bg-surface2 disabled:text-ink disabled:opacity-100 disabled:cursor-not-allowed`}
                 >
                   <option value="">— Sélectionner —</option>
                   {options.villes.map((v) => (
@@ -1708,7 +1752,7 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
                   value={addressIds.communeId}
                   onChange={(e) => selectAddress('commune', e.target.value)}
                   disabled={!addressIds.villeId}
-                  className={`${formInputClass} cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed`}
+                  className={`${formInputClass} cursor-pointer disabled:bg-surface2 disabled:text-ink disabled:opacity-100 disabled:cursor-not-allowed`}
                 >
                   <option value="">
                     {addressIds.villeId ? '— Sélectionner —' : 'Choisir la ville d’abord'}
@@ -1727,7 +1771,7 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
                   value={addressIds.quartierId}
                   onChange={(e) => selectAddress('quartier', e.target.value)}
                   disabled={!addressIds.communeId}
-                  className={`${formInputClass} cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                  className={`${formInputClass} cursor-pointer disabled:bg-surface2 disabled:text-ink disabled:opacity-100 disabled:cursor-not-allowed ${
                     errors.quartierGroupement ? 'border-danger' : ''
                   }`}
                 >
@@ -1748,7 +1792,7 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
                   value={addressIds.avenueId}
                   onChange={(e) => selectAddress('avenue', e.target.value)}
                   disabled={!addressIds.quartierId}
-                  className={`${formInputClass} cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                  className={`${formInputClass} cursor-pointer disabled:bg-surface2 disabled:text-ink disabled:opacity-100 disabled:cursor-not-allowed ${
                     errors.avenueLocalite ? 'border-danger' : ''
                   }`}
                 >
@@ -1788,55 +1832,12 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
               </FormField>
             </div>
           </div>
-
-
-
-          {/* NOTEZ 1 — mandatory primary classification */}
-          <NotezGroup
-            group={1}
-            required
-            codes={NOTEZ1_CODES}
-            value={draft.note1Code}
-            error={errors.note1Code}
-            onChange={(code) => {
-              // NOTEZ 3 follows the classification: villa, hotel, industry and
-              // factory assets are rated on surface, everything else on units.
-              const implied = impliedNote3Code(code);
-              patch({
-                note1Code: code,
-                ...(implied ? { note3Code: implied } : {}),
-              });
-            }}
-          />
-
-          {/* NOTEZ 2 — declared fiscal destination */}
-          <NotezGroup
-            group={2}
-            codes={NOTEZ2_CODES}
-            value={draft.note2Code || ''}
-            onChange={(code) => patch({ note2Code: code })}
-          />
-
-          {/* NOTEZ 3 — measurement basis for the duty */}
-          <NotezGroup
-            group={3}
-            codes={NOTEZ3_CODES}
-            value={draft.note3Code || ''}
-            onChange={(code) => {
-              // The basis the officer picked decides which column the measured
-              // extent belongs in, so the two fields are kept in step.
-              patch({
-                note3Code: code,
-                measureKind: code === 'SUP' ? 'superficie' : 'nombre',
-              });
-            }}
-          />
         </form>
 
         {/* Footer — the duty readout is gone with the tariff inputs: a
             declaration files an identification, the amount is assessed when a
             notice is raised, so showing "$0" here would be misleading. */}
-        <div className="px-6 py-3.5 border-t border-line bg-surface2/40 flex items-center justify-end gap-2.5">
+        <div className="px-7 py-4 border-t border-line bg-surface flex items-center justify-end gap-2.5 shadow-[0_-8px_20px_-16px_rgb(23_37_57/0.25)]">
           <Button variant="ghost" size="md" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
@@ -1851,113 +1852,6 @@ const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
             </Button>
         </div>
       </div>
-    </div>
-  );
-};
-
-/* ==================================================================== */
-/*  NOTEZ group — one cadastral classification block                    */
-/*                                                                      */
-/*  The foncier declaration carries three of these: Notez1, Notez2 and  */
-/*  Notez3. Each renders as a titled section whose heading IS the group */
-/*  name, so the form reads exactly like the paper return.              */
-/* ==================================================================== */
-
-interface NotezGroupProps<T extends string> {
-  /** Which NOTEZ block this is — 1, 2 or 3. Renders as the section title. */
-  group: NoteGroup;
-  /** Whether the block must be answered before the declaration is filed. */
-  required?: boolean;
-  codes: NoteCodeEntry<T>[];
-  value: T | '';
-  error?: string;
-  onChange: (code: T) => void;
-}
-
-const NOTEZ_GROUP_HINT: Record<NoteGroup, string> = {
-  1: 'Sélectionnez la classification cadastrale du bien. La déclaration ne peut être enregistrée sans Notez1.',
-  2: 'Sélectionnez la destination fiscale déclarée du bien.',
-  3: 'Sélectionnez la base de mesure du droit — superficie pour villa, hôtel, industrie et usines, nombre pour les autres propriétés.',
-};
-
-const NotezGroup = <T extends string>({
-  group,
-  required,
-  codes,
-  value,
-  error,
-  onChange,
-}: NotezGroupProps<T>) => {
-  const selected = codes.find((entry) => entry.code === value);
-
-  return (
-    <div>
-      {/* Section title — the group name is the heading */}
-      <div className="flex items-center justify-between gap-3 mb-3 border-b border-line pb-1.5">
-        <div className="text-[12px] font-bold uppercase tracking-wider text-muted flex items-center gap-1.5">
-          <Tag className="w-3.5 h-3.5 text-accent" />
-          Notez{group}
-          {required && <span className="text-danger">*</span>}
-        </div>
-        {selected && (
-          <span className="text-[11px] font-bold uppercase tracking-wider text-accent font-sans">
-            {selected.code} sélectionné
-          </span>
-        )}
-      </div>
-
-      <p className="text-[12px] text-muted mb-3 leading-relaxed">{NOTEZ_GROUP_HINT[group]}</p>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-        {codes.map((entry) => {
-          const active = entry.code === value;
-          return (
-            <button
-              key={entry.code}
-              type="button"
-              onClick={() => onChange(entry.code)}
-              aria-pressed={active}
-              className={`group relative text-left px-3.5 py-3 rounded-[12px] border transition-premium cursor-pointer ${
-                active
-                  ? 'bg-accent-soft border-accent/40 shadow-[0_2px_10px_oklch(57%_0.16_36/0.16)]'
-                  : 'bg-surface border-line hover:border-accent/30 hover:bg-surface2/50'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <span
-                  className={`font-display text-[14px] font-bold tracking-tight ${
-                    active ? 'text-accent' : 'text-ink'
-                  }`}
-                >
-                  {entry.code}
-                </span>
-                <span
-                  className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-premium ${
-                    active ? 'bg-accent border-accent' : 'border-line group-hover:border-accent/40'
-                  }`}
-                >
-                  {active && <Check className="w-2.5 h-2.5 text-white" />}
-                </span>
-              </div>
-              <div
-                className={`text-[12px] font-semibold leading-snug ${
-                  active ? 'text-ink' : 'text-muted'
-                }`}
-              >
-                {entry.label}
-              </div>
-              <div className="text-[11px] text-muted leading-snug mt-0.5">{entry.description}</div>
-            </button>
-          );
-        })}
-      </div>
-
-      {error && (
-        <p className="text-[12px] text-danger mt-2 font-medium flex items-center gap-1.5">
-          <AlertTriangle className="w-3 h-3" />
-          {error}
-        </p>
-      )}
     </div>
   );
 };

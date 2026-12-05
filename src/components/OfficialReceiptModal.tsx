@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useRef } from 'react';
-import QRCode from 'qrcode';
 import { 
   Printer, 
   X, 
@@ -16,9 +15,62 @@ import {
 } from 'lucide-react';
 import { Payment } from '../types';
 import { BRAND } from '../branding';
-import { localDateFromIsoTimestamp, todayDateString } from '../utils/date';
+import { localDateFromIsoTimestamp } from '../utils/date';
 import { formatMoney } from '../utils/money';
 import { printOnePage } from '../utils/printOnePage';
+import { amountInFrenchWords } from '../utils/frenchNumber';
+import type { PublicReceiptContent } from '../services/publicReceiptService';
+import { useReceiptQr } from './receipts/ReceiptQr';
+
+const capFirst = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+/**
+ * The public page of a counter receipt — opened by scanning its QR code. It
+ * shows what the receipt shows, in French like the other official receipts,
+ * and says so plainly once the receipt has been voided.
+ */
+export function counterReceiptContent(payment: Payment): PublicReceiptContent {
+  const day = payment.paymentDate || (typeof payment.paidAt === 'string' ? localDateFromIsoTimestamp(payment.paidAt) : '');
+  const frDay = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.split('-').reverse().join('/') : day || '—';
+  const time = payment.paidAt
+    ? new Date(payment.paidAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    : '';
+  const partial = payment.paymentType === 'partial' || !!payment.isPartial;
+  const tax =
+    payment.taxTypeCode && payment.taxTypeCode !== 'PATENTE'
+      ? `Déclaration ${payment.taxTypeCode}${payment.taxRatePercent ? ` (${payment.taxRatePercent} %)` : ''}`
+      : 'Impôt sur la patente';
+  const rows = [
+    { label: 'Contribuable', value: payment.businessName || payment.taxpayerName || '—' },
+    { label: 'Avis d’imposition', value: payment.assessmentNumber || payment.assessmentId || '—' },
+    { label: 'Impôt', value: tax },
+    { label: 'Exercice fiscal', value: String(payment.fiscalYear || '—') },
+    { label: 'Mode de paiement', value: payment.paymentMethod === 'Cash_Guichet' ? 'Espèces au guichet' : payment.paymentMethod || '—' },
+    { label: 'Type de paiement', value: partial ? 'Paiement partiel' : 'Paiement intégral' },
+    ...(partial && typeof payment.remainingBalanceUSD === 'number'
+      ? [{ label: 'Solde restant dû', value: formatMoney(payment.remainingBalanceUSD) }]
+      : []),
+    { label: 'Encaissé le', value: time ? `${frDay} à ${time}` : frDay },
+    { label: 'Caissier', value: payment.cashierName || payment.receivedByName || '—' },
+  ];
+  const amount = payment.amountPaidUSD ?? 0;
+  return {
+    receiptNumber: payment.receiptNumber || payment.id,
+    numberLine: `N° ${payment.receiptNumber || payment.id}`,
+    title: 'Reçu officiel de paiement',
+    dateLine: frDay,
+    office: `${BRAND.docAuthority} — Province du Nord-Kivu • Ville de Goma`,
+    statusLine: payment.isVoided ? 'Reçu annulé' : 'Paiement encaissé au guichet',
+    rows,
+    amounts: [{ amount: formatMoney(amount), words: capFirst(amountInFrenchWords(amount)) }],
+    note: payment.isVoided
+      ? 'Ce reçu a été annulé dans le système fiscal. Il ne constitue pas une preuve de paiement.'
+      : 'Ce reçu atteste du paiement ci-dessus, encaissé au guichet.',
+    voided: !!payment.isVoided,
+    voidReason: payment.voidReason || '',
+    voidedAt: payment.voidedAt || '',
+  };
+}
 
 interface OfficialReceiptModalProps {
   payment: Payment | null;
@@ -31,7 +83,6 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
   onClose,
   onVerify,
 }) => {
-  const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
   /** The printable receipt, printed on its own portrait page (one page, like the note de perception). */
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -40,45 +91,8 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
     if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
   }, []);
 
-  useEffect(() => {
-    if (!payment) return;
-    let alive = true;
-
-    // Encode verified security payload into QR code
-    const qrPayload = JSON.stringify({
-      app: BRAND.qrAppTag,
-      rec: payment.receiptNumber || payment.id,
-      biz: payment.businessName || payment.taxpayerName || 'N/A',
-      amtUSD: payment.amountPaidUSD ?? 0,
-      year: payment.fiscalYear || 2026,
-      // paidAt is a UTC instant; slice it into the local day the officer served
-      // the taxpayer so the printed receipt is not dated a day early.
-      date: payment.paymentDate || (typeof payment.paidAt === 'string' ? localDateFromIsoTimestamp(payment.paidAt) : todayDateString()),
-      cashier: payment.cashierName || payment.receivedByName || 'Cashier',
-      seq: payment.sequenceNumber || 1,
-      type: payment.paymentType || 'full',
-      voided: Boolean(payment.isVoided),
-    });
-
-    QRCode.toDataURL(
-      qrPayload,
-      {
-        width: 140,
-        margin: 1,
-        color: {
-          dark: '#0f172a',
-          light: '#ffffff',
-        },
-        errorCorrectionLevel: 'M',
-      },
-      (err, url) => {
-        if (alive && !err && url) {
-          setQrDataUrl(url);
-        }
-      }
-    );
-    return () => { alive = false; };
-  }, [payment]);
+  // The QR code: the link to this receipt's public page.
+  const { qrDataUrl } = useReceiptQr(payment ? `payment_${payment.id}` : null, payment ? counterReceiptContent(payment) : null);
 
   if (!payment) return null;
 
@@ -330,10 +344,10 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
                   <img
                     src={qrDataUrl}
                     alt={`QR Code Receipt ${payment.receiptNumber}`}
-                    className="w-16 h-16 sm:w-18 sm:h-18"
+                    className="w-20 h-20"
                   />
                 ) : (
-                  <div className="w-16 h-16 sm:w-18 sm:h-18 flex items-center justify-center bg-slate-100 text-slate-400">
+                  <div className="w-20 h-20 flex items-center justify-center bg-slate-100 text-slate-400">
                     <QrCode className="w-8 h-8" />
                   </div>
                 )}

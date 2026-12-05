@@ -2,14 +2,24 @@ import React, { useEffect, useState } from 'react';
 import { PageHeader } from '../ui';
 import { subscribeToBusinesses } from '../../services/dbService';
 import { DgiCalculImpotView } from './DgiCalculImpotView';
+import { DgiTvaView } from './DgiTvaView';
+import { DgiIbpView } from './DgiIbpView';
+import { DgiIbpPetitesView } from './DgiIbpPetitesView';
+import { DgiAcompteView } from './DgiAcompteView';
+import { DgiTaxSubTabs, type DgiTaxSubTab } from './DgiTaxSubTabs';
 import type { Business, UserRole } from '../../types';
 
 type Actor = { uid: string; displayName: string; role: UserRole };
 
 /** The subtabs of the Declarations tab. */
-type DeclarationsSubTab = 'calcul';
-const SUBTABS: { id: DeclarationsSubTab; label: string; hint: string }[] = [
-  { id: 'calcul', label: 'IMPÔTS PROFESSIONNEL ET EXCEPTIONNEL SUR LES RÉMUNÉRATIONS', hint: 'Tax calculation' },
+type DeclarationsSubTab = 'calcul' | 'tva' | 'ibp' | 'ibpPetites' | 'acompte';
+// The official titles, kept in French in both languages.
+const SUBTABS: DgiTaxSubTab<DeclarationsSubTab>[] = [
+  { id: 'calcul', code: 'IPR', label: 'IMPÔTS PROFESSIONNEL ET EXCEPTIONNEL SUR LES RÉMUNÉRATIONS', hint: 'IMPÔTS PROFESSIONNEL ET EXCEPTIONNEL SUR LES RÉMUNÉRATIONS' },
+  { id: 'tva', code: 'TVA', label: 'TAXE SUR LA VALEUR AJOUTEE', hint: 'TAXE SUR LA VALEUR AJOUTEE' },
+  { id: 'ibp', code: 'IBP', label: 'IMPÔT SUR LES BENEFICES ET PROFITS A CHARGE DES GRANDES ET MOYENNES ENTREPRISES', hint: 'IMPÔT SUR LES BENEFICES ET PROFITS A CHARGE DES GRANDES ET MOYENNES ENTREPRISES' },
+  { id: 'ibpPetites', code: 'IBP-PE', label: 'DECLARATION DE IBP A CHARGE DES PETITES ENTREPRISES', hint: 'DECLARATION DE IBP A CHARGE DES PETITES ENTREPRISES' },
+  { id: 'acompte', code: 'ACOMPTE', label: 'BORDEREAU DE VERSEMENT D’ACOMPTE PROVISIONNEL', hint: 'BORDEREAU DE VERSEMENT D’ACOMPTE PROVISIONNEL' },
 ];
 
 /**
@@ -30,36 +40,22 @@ export const DgiDeclarationsView: React.FC<{ userRole: UserRole; actor: Actor }>
     <div className="space-y-8 font-sans">
       <PageHeader title="Declarations" titleSizeClassName="text-xl sm:text-[26px]" />
 
-      {/* Segmented subtab control — the same look as Registration's. */}
-      <div
-        role="tablist"
-        aria-label="Declarations sections"
-        className="inline-flex items-center gap-1 p-1 rounded-[12px] bg-surface2 border border-line"
-      >
-        {SUBTABS.map((tab) => {
-          const isActive = tab.id === subTab;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              title={tab.hint}
-              onClick={() => setSubTab(tab.id)}
-              className={`px-4 py-2 rounded-[9px] text-xs font-semibold transition-premium cursor-pointer whitespace-nowrap ${
-                isActive
-                  ? 'bg-surface text-accent shadow-[0_2px_8px_oklch(20%_0.03_260/0.08)] border border-accent/20'
-                  : 'text-muted hover:text-ink border border-transparent'
-              }`}
-            >
-              {/* The official title, kept in French in both languages. */}
-              <span data-no-i18n>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* One tile per tax: its short code, then its full official title. */}
+      <DgiTaxSubTabs<DeclarationsSubTab> tabs={SUBTABS} active={subTab} onChange={setSubTab} ariaLabel="Declarations sections" codeOnly />
 
       {subTab === 'calcul' && <DgiCalculImpotView canModify={canModify} taxpayers={taxpayers} actor={actor} />}
+
+      {/* Taxe sur la valeur ajoutée — its table. */}
+      {subTab === 'tva' && <DgiTvaView canModify={canModify} taxpayers={taxpayers} actor={actor} />}
+
+      {/* Impôt sur les bénéfices et profits (grandes et moyennes entreprises). */}
+      {subTab === 'ibp' && <DgiIbpView canModify={canModify} taxpayers={taxpayers} actor={actor} />}
+
+      {/* Déclaration de l'IBP à charge des petites entreprises. */}
+      {subTab === 'ibpPetites' && <DgiIbpPetitesView canModify={canModify} taxpayers={taxpayers} actor={actor} />}
+
+      {/* Bordereau de versement d’acompte provisionnel. */}
+      {subTab === 'acompte' && <DgiAcompteView />}
     </div>
   );
 };

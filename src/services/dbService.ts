@@ -16,8 +16,10 @@ import {
   getCountFromServer,
   type Unsubscribe
 } from 'firebase/firestore';
+import { listenCollection, readShared } from './liveQuery';
 import { db, handleFirestoreError, OperationType } from '../firebase/config';
 import { emitGlobalToast } from '../contexts/ToastContext';
+import { markPublicReceiptVoided, receiptNumberFromPublicLink } from './publicReceiptService';
 import { 
   UserProfile, 
   Taxpayer, 
@@ -85,7 +87,7 @@ export async function updateUserRole(uid: string, newRole: UserRole): Promise<vo
 export async function getAllUsers(): Promise<UserProfile[]> {
   const path = 'users';
   try {
-    const snapshot = await getDocs(collection(db, 'users'));
+    const snapshot = await readShared('users', () => collection(db, 'users'));
     return snapshot.docs.map((d) => d.data() as UserProfile);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
@@ -135,7 +137,7 @@ export const DEFAULT_TAX_RATES: TaxRateConfig[] = [
 export async function getTaxRateConfigs(): Promise<TaxRateConfig[]> {
   const path = 'taxRateConfigs';
   try {
-    const snapshot = await getDocs(collection(db, 'taxRateConfigs'));
+    const snapshot = await readShared('taxRateConfigs', () => collection(db, 'taxRateConfigs'));
     if (snapshot.empty) {
       // Seed default rates
       for (const rate of DEFAULT_TAX_RATES) {
@@ -452,7 +454,7 @@ export const DEFAULT_PATENTE_RATES: TaxRate[] = [
 export async function getTaxRates(onlyActive: boolean = false): Promise<TaxRate[]> {
   const path = 'taxRates';
   try {
-    const snapshot = await getDocs(collection(db, 'taxRates'));
+    const snapshot = await readShared('taxRates', () => collection(db, 'taxRates'));
     let rates: TaxRate[] = [];
 
     if (snapshot.empty) {
@@ -626,14 +628,18 @@ export async function getActiveTaxRateFor(
 // BUSINESSES REGISTRY (PHASE 2)
 
 
+/** Businesses already sent the legacy-status migration this session. */
+const migratedBusinessIds = new Set<string>();
+
 export async function getBusinesses(): Promise<Business[]> {
   const path = 'businesses';
   try {
-    const snapshot = await getDocs(collection(db, 'businesses'));
+    const snapshot = await readShared('businesses', () => collection(db, 'businesses'));
     return snapshot.docs.map((d) => {
       const data = d.data() as any;
       const normalizedStatus = normalizeBusinessStatus(data.status);
-      if (data.status === 'Deregistration Pending' || data.status === 'en radiation') {
+      if ((data.status === 'Deregistration Pending' || data.status === 'en radiation') && !migratedBusinessIds.has(d.id)) {
+        migratedBusinessIds.add(d.id);
         // Automatically migrate legacy Firestore document to new canonical value
         updateDoc(doc(db, 'businesses', d.id), {
           status: 'Closure Pending',
@@ -670,13 +676,15 @@ export function subscribeToBusinesses(
   // silently vanished from the registry.
   const q = query(collection(db, 'businesses'), orderBy(documentId(), 'desc'), ...(limitCount === null ? [] : [limit(limitCount)]));
 
-  const unsubscribe = onSnapshot(
-    q,
+  // The whole collection is one listener shared by every screen (liveQuery).
+  const unsubscribe = listenCollection(
+    { key: 'businesses', shared: limitCount === null, sharedQuery: () => collection(db, 'businesses'), directQuery: () => q },
     (snapshot) => {
       const list = snapshot.docs.map((d) => {
         const data = d.data() as any;
         const normalizedStatus = normalizeBusinessStatus(data.status);
-        if (data.status === 'Deregistration Pending' || data.status === 'en radiation') {
+        if ((data.status === 'Deregistration Pending' || data.status === 'en radiation') && !migratedBusinessIds.has(d.id)) {
+          migratedBusinessIds.add(d.id);
           // Automatically migrate legacy Firestore document to new canonical value
           updateDoc(doc(db, 'businesses', d.id), {
             status: 'Closure Pending',
@@ -776,8 +784,10 @@ export async function deleteBusiness(
   const path = `businesses/${businessId}`;
 
   // 1. Check if any assessments exist for this business
-  const assessments = await getAssessments();
-  const linked = assessments.filter((a) => a.businessId === businessId && a.status !== 'Cancelled');
+  const assessmentSnap = await getDocs(query(collection(db, 'assessments'), where('businessId', '==', businessId)));
+  const linked = assessmentSnap.docs
+    .map((d) => ({ ...(d.data() as any), id: d.id }))
+    .filter((a) => a.businessId === businessId && normalizeAssessmentStatus(a.status) !== 'Cancelled');
   if (linked.length > 0) {
     throw new Error(
       `Cannot delete business: ${linked.length} active tax assessment(s) exist. In accordance with fiscal integrity regulations, records with issued assessments cannot be hard-deleted. Use Administrative Closure instead.`
@@ -923,7 +933,7 @@ export async function restoreBusinessStatus(
 export async function getTaxpayers(): Promise<Taxpayer[]> {
   const path = 'taxpayers';
   try {
-    const snapshot = await getDocs(collection(db, 'taxpayers'));
+    const snapshot = await readShared('taxpayers', () => collection(db, 'taxpayers'));
     return snapshot.docs.map((d) => d.data() as Taxpayer);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
@@ -1093,7 +1103,7 @@ export function getNormalizedAssessmentStatus(
 export async function getAssessments(): Promise<Assessment[]> {
   const path = 'assessments';
   try {
-    const snapshot = await getDocs(collection(db, 'assessments'));
+    const snapshot = await readShared('assessments', () => collection(db, 'assessments'));
     const list = snapshot.docs.map((d) => {
       const data = d.data() as any;
       return {
@@ -1130,8 +1140,9 @@ export function subscribeToAssessments(
   // document the way orderBy on a data field would.
   const q = query(collection(db, 'assessments'), orderBy(documentId(), 'desc'), ...(limitCount === null ? [] : [limit(limitCount)]));
 
-  const unsubscribe = onSnapshot(
-    q,
+  // The whole collection is one listener shared by every screen (liveQuery).
+  const unsubscribe = listenCollection(
+    { key: 'assessments', shared: limitCount === null, sharedQuery: () => collection(db, 'assessments'), directQuery: () => q },
     (snapshot) => {
       const list = snapshot.docs.map((d) => {
         const data = d.data() as any;
@@ -1398,10 +1409,43 @@ export async function approveAssessment(
 
 
 
+/** One assessment by id — a single document read. */
+async function getAssessmentById(assessmentId: string): Promise<Assessment | null> {
+  const snap = await getDoc(doc(db, 'assessments', assessmentId));
+  if (!snap.exists()) return null;
+  const data = snap.data() as any;
+  return {
+    ...data,
+    id: snap.id,
+    activitySector: normalizeSector(data.activitySector),
+    sizeClass: normalizeSizeClass(data.sizeClass),
+    status: normalizeAssessmentStatus(data.status),
+  } as Assessment;
+}
+
+/**
+ * The payment with this document id, or else the one carrying this receipt
+ * number — read by id and by an equality query, never the whole ledger.
+ */
+async function findPayment(ids: string[], receiptNumbers: string[]): Promise<Payment | null> {
+  for (const id of [...new Set(ids.filter(Boolean))]) {
+    const snap = await getDoc(doc(db, 'payments', id));
+    if (snap.exists()) return { ...snap.data(), id: snap.id } as Payment;
+  }
+  for (const number of [...new Set(receiptNumbers.filter(Boolean))]) {
+    const snap = await getDocs(query(collection(db, 'payments'), where('receiptNumber', '==', number), limit(5)));
+    const hit = snap.docs
+      .map((d) => ({ ...d.data(), id: d.id } as Payment))
+      .find((p) => (p.receiptNumber || '').toLowerCase() === number.toLowerCase());
+    if (hit) return hit;
+  }
+  return null;
+}
+
 export async function getPayments(): Promise<Payment[]> {
   const path = 'payments';
   try {
-    const snapshot = await getDocs(collection(db, 'payments'));
+    const snapshot = await readShared('payments', () => collection(db, 'payments'));
     const result = snapshot.docs.map((d) => ({ ...d.data(), id: d.id } as Payment));
     // Sort descending by sequenceNumber or paidAt
     result.sort((a, b) => {
@@ -1433,8 +1477,9 @@ export function subscribeToPayments(
   // listener while a manual Refresh still showed it.
   const q = query(collection(db, 'payments'), orderBy(documentId(), 'desc'), ...(limitCount === null ? [] : [limit(limitCount)]));
 
-  const unsubscribe = onSnapshot(
-    q,
+  // The whole collection is one listener shared by every screen (liveQuery).
+  const unsubscribe = listenCollection(
+    { key: 'payments', shared: limitCount === null, sharedQuery: () => collection(db, 'payments'), directQuery: () => q },
     (snapshot) => {
       const result = snapshot.docs.map((d) => ({ ...d.data(), id: d.id } as Payment));
       result.sort((a, b) => {
@@ -1706,8 +1751,7 @@ export async function recordCashPayment(params: RecordCashPaymentParams): Promis
     if (paymentRecord.paymentType === 'full' || (paymentRecord.remainingBalanceUSD !== undefined && paymentRecord.remainingBalanceUSD <= 0.001)) {
       try {
         const { issueCertificateForAssessment } = await import('./certificateService');
-        const allAssessments = await getAssessments();
-        const currentAssessment = allAssessments.find((a) => a.id === assessmentId);
+        const currentAssessment = await getAssessmentById(assessmentId);
         if (currentAssessment) {
           await issueCertificateForAssessment(
             currentAssessment,
@@ -1756,8 +1800,7 @@ export async function voidPaymentReceipt(
   const now = new Date().toISOString();
 
   // 1. Fetch payments to locate the specific record
-  const payments = await getPayments();
-  const payment = payments.find((p) => p.id === paymentId || p.receiptNumber === receiptNumber);
+  const payment = await findPayment([paymentId], [receiptNumber]);
 
   if (!payment) {
     throw new Error(`Payment record not found for receipt ${receiptNumber}`);
@@ -1849,6 +1892,13 @@ export async function voidPaymentReceipt(
     transaction.update(paymentRef, updates);
   });
 
+  // 4. The receipt's public page (its QR code) now says it is voided.
+  try {
+    await markPublicReceiptVoided(`payment_${payment.id}`, reason.trim(), now);
+  } catch (err) {
+    console.warn('[Public receipt] Could not mark the voided receipt on its public page:', err);
+  }
+
   // 5. Record anomaly in receipt sequence
   try {
     const anomalyId = `ANOM-VOID-${payment.receiptNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
@@ -1925,7 +1975,16 @@ export async function verifyReceipt(receiptNumberOrId: string): Promise<ReceiptV
   // receipts encode JSON: {"app":"GOMA-PATENTE-TAX","rec":"REC-2026-00043",...}
   // Legacy pipe format is also accepted: GOMA-PATENTE|REC:REC-2026-00042|...
   let searchNum = trimmed;
-  if (trimmed.includes('REC:')) {
+  if (/\/r\/[A-Za-z0-9_-]{20,}/.test(trimmed)) {
+    // A receipt's QR code is now the link to its public page; the page's
+    // record names the receipt.
+    try {
+      const fromLink = await receiptNumberFromPublicLink(trimmed);
+      if (fromLink) searchNum = fromLink;
+    } catch {
+      // Unreadable link — fall through to "not found" below.
+    }
+  } else if (trimmed.includes('REC:')) {
     const match = trimmed.match(/REC:([A-Z0-9_-]+)/i);
     if (match && match[1]) {
       searchNum = match[1];
@@ -1943,11 +2002,9 @@ export async function verifyReceipt(receiptNumberOrId: string): Promise<ReceiptV
 
   try {
     // 1. Check all payments in Firestore & local caches
-    const allPayments = await getPayments();
-    const foundPayment = allPayments.find(
-      (p) =>
-        (p.receiptNumber || '').toLowerCase() === searchNum.toLowerCase() ||
-        (p.id || '').toLowerCase() === searchNum.toLowerCase()
+    const foundPayment = await findPayment(
+      [searchNum, searchNum.toLowerCase()],
+      [searchNum, searchNum.toUpperCase()]
     );
 
     if (!foundPayment) {
@@ -1974,8 +2031,7 @@ export async function verifyReceipt(receiptNumberOrId: string): Promise<ReceiptV
     // 3. Fetch linked assessment for cross-validation
     let linkedAssessment: Assessment | null = null;
     if (foundPayment.assessmentId) {
-      const allAssessments = await getAssessments();
-      linkedAssessment = allAssessments.find((a) => a.id === foundPayment.assessmentId) || null;
+      linkedAssessment = await getAssessmentById(foundPayment.assessmentId);
     }
 
     return {

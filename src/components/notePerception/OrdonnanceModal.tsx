@@ -14,7 +14,7 @@ import { todayDateString } from '../../utils/date';
 import { Button } from '../ui';
 
 const fieldClass =
-  'w-full px-3 py-2.5 text-sm rounded-[10px] border bg-surface text-ink placeholder:text-faint focus:border-accent focus:outline-none transition-premium font-sans';
+  'w-full h-11 px-3.5 text-[13px] rounded-[12px] border bg-surface text-ink placeholder:text-faint shadow-[inset_0_1px_2px_rgb(23_37_57/0.05)] hover:border-muted/40 focus:border-accent focus:ring-4 focus:ring-accent/10 focus:outline-none transition-premium font-sans';
 
 /** YYYY-MM-DD → DD/MM/YYYY, read as a calendar date. */
 const frDay = (d: string) => (d ? d.split('-').reverse().join('/') : '—');
@@ -29,12 +29,12 @@ const Row: React.FC<{
   children: React.ReactNode;
 }> = ({ n, label, htmlFor, hint, error, children }) => (
   <div className="grid grid-cols-[28px_1fr] gap-3 items-start">
-    <span className="mt-0.5 w-7 h-7 rounded-[8px] bg-surface2 text-ink text-[12px] font-bold flex items-center justify-center font-mono">
+    <span className="mt-0.5 w-7 h-7 rounded-[9px] bg-accent-soft text-accent text-[12px] font-bold flex items-center justify-center font-mono shadow-[inset_0_1px_0_rgb(255_255_255/0.6)]">
       {n}
     </span>
     <div className="space-y-1.5 min-w-0">
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={htmlFor} className="text-xs font-semibold text-ink">
+        <label htmlFor={htmlFor} className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
           {label}
         </label>
         {hint && <span className="text-[11px] font-mono text-faint shrink-0">{hint}</span>}
@@ -211,26 +211,40 @@ export const OrdonnanceModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/60 backdrop-blur-sm"
       onMouseDown={(e) => e.target === e.currentTarget && !saving && onClose()}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="ord-title"
-        className="bg-surface rounded-2xl border border-line shadow-2xl w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden"
+        // Premium card, as Enroll a New Taxpayer and Add Property: a navy
+        // header band, the fields on a white card over a warm cream body, a
+        // pinned footer — and every grey text in black (the muted and faint
+        // colours are re-pointed to the ink colour for this card only).
+        className="bg-paper rounded-[22px] border border-white/40 shadow-[0_30px_80px_-20px_rgb(15_23_42/0.55),0_0_0_1px_rgb(23_37_57/0.06)] w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        style={{ '--color-muted': 'var(--color-ink)', '--color-faint': 'var(--color-ink)' } as React.CSSProperties}
       >
         {/* Header */}
-        <div className="px-6 py-4 bg-navy text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-white/15">
-              <Stamp className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 id="ord-title" className="text-base font-bold font-display">
+        <div
+          className="relative px-7 py-5 text-white flex items-center justify-between gap-3 shrink-0 overflow-hidden"
+          style={{
+            background:
+              'radial-gradient(ellipse at 100% 0%, oklch(68% 0.14 42 / 0.32), transparent 60%), linear-gradient(150deg, oklch(34% 0.058 258) 0%, oklch(26.5% 0.045 260) 100%)',
+          }}
+        >
+          <div className="flex items-center gap-4 min-w-0">
+            <span className="w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 border border-white/15 bg-white/10 shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_6px_14px_-6px_rgb(0_0_0/0.5)]">
+              <Stamp className="w-5 h-5" style={{ color: 'oklch(78% 0.12 45)' }} />
+            </span>
+            <div className="min-w-0">
+              <span className="block text-[11px] font-bold uppercase tracking-[0.18em] font-sans" style={{ color: 'oklch(78% 0.12 45)' }}>
+                Ordonnateur
+              </span>
+              <h3 id="ord-title" className="font-display text-[22px] leading-tight font-bold text-white tracking-tight">
                 Enregistrer l'ordonnance
               </h3>
-              <p className="text-xs text-white/70">Montants exprimés en dollars américains (USD)</p>
+              <p className="text-[12px] text-white/70 mt-0.5">Montants exprimés en dollars américains (USD)</p>
             </div>
           </div>
           <button
@@ -238,14 +252,15 @@ export const OrdonnanceModal: React.FC<{
             onClick={onClose}
             disabled={saving}
             aria-label="Fermer"
-            className="p-1 rounded-md text-white/80 hover:text-white hover:bg-white/10 cursor-pointer disabled:opacity-50"
+            className="p-2 rounded-[10px] text-white/70 hover:text-white hover:bg-white/10 border border-transparent hover:border-white/15 transition-premium cursor-pointer disabled:opacity-50 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-6 space-y-5 overflow-y-auto">
+        <div className="p-6 overflow-y-auto scrollbar-thin">
+          <div className="rounded-[16px] border border-line bg-surface p-5 space-y-5 shadow-[0_1px_2px_rgb(23_37_57/0.04),0_8px_24px_-16px_rgb(23_37_57/0.18)]">
           {/* ---- Contribuable: the notes de perception the taxateur has filled
                in and that are not yet ordonnancées ---- */}
           <div className="grid grid-cols-[28px_1fr] gap-3 items-start">
@@ -334,7 +349,7 @@ export const OrdonnanceModal: React.FC<{
           <Row n={3} label="Montant ordonné en lettres" hint="(2) en toutes lettres">
             <div
               aria-readonly="true"
-              className="px-3 py-2.5 rounded-[10px] bg-surface2 border border-line text-sm text-ink italic min-h-[42px]"
+              className="px-3.5 py-2.5 rounded-[12px] bg-surface2 border border-line text-[13px] text-ink italic min-h-[44px] flex items-center"
             >
               {lettres || '—'}
             </div>
@@ -387,10 +402,11 @@ export const OrdonnanceModal: React.FC<{
             <Lock className="w-3 h-3 shrink-0 mt-px" />
             Une fois enregistrée, l'ordonnance est verrouillée et ne peut plus être modifiée.
           </p>
+          </div>
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-line bg-surface2/50 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-7 py-4 border-t border-line bg-surface flex items-center justify-between gap-2 shrink-0 shadow-[0_-8px_20px_-16px_rgb(23_37_57/0.25)]">
           <Button
             variant="ghost"
             size="sm"

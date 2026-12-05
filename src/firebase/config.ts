@@ -90,19 +90,20 @@ try {
 export const db = firestoreInstance;
 
 /**
- * The database the T6 terminals print from. The "T6 Print Station" app
- * listens to printStations / printJobs in the DPRNK database, so both portals
- * file their print jobs there: on DPRNK this is `db` itself (unchanged); on
- * the DGI portal it is the DPRNK database, so DGI receipts print on the same T6.
+ * The database the T6 terminals print from: each portal's OWN database. The
+ * DPRNK portal files its print jobs in the DPRNK database, read by the "T6
+ * Print Station" app; the DGI portal files them in the DGI database, read by
+ * the separate "DGI T6 Print Station" app (t6-print-station, flavour dgi). The
+ * two portals never share a print station.
  */
 export function printDb(): Firestore {
-  return dprnkDb();
+  return db;
 }
 
 /**
  * The DPRNK database, from either portal: `db` itself on DPRNK, the other
- * portal's database on DGI. Records the two portals share live there — the
- * Nomenclatures des Impôts list and the T6 print queue.
+ * portal's database on DGI. The record the two portals share lives there —
+ * the Nomenclatures des Impôts list.
  */
 export function dprnkDb(): Firestore {
   return ACTIVE_PORTAL === 'dprnk' ? db : otherPortalDb();

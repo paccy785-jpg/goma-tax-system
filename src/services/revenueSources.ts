@@ -1,4 +1,6 @@
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection } from 'firebase/firestore';
+import { listenShared } from './liveQuery';
+export { releaseIdleSharedQueries } from './liveQuery';
 import { db } from '../firebase/config';
 import { Assessment, Business, Payment } from '../types';
 import type { BankConfirmation } from './bankConfirmationService';
@@ -28,7 +30,11 @@ export interface RevenueSourceState {
   cached: boolean;
 }
 
-/** Reads complete collections and publishes only once all sources have answered. */
+/**
+ * Reads complete collections and publishes only once all sources have answered.
+ * Each collection is the listener every other screen shares (liveQuery), so the
+ * ledger costs nothing extra when those records are already open.
+ */
 export function subscribeRevenueSources(onData: (state: RevenueSourceState) => void): () => void {
   const sources = { ...emptyRevenueSources };
   const ready = new Set<string>();
@@ -36,7 +42,7 @@ export function subscribeRevenueSources(onData: (state: RevenueSourceState) => v
   let failed = false;
   let active = true;
   onData({ sources: emptyRevenueSources, loading: true, error: '', cached: false });
-  const stops = names.map((name) => onSnapshot(collection(db, name), { includeMetadataChanges: true },
+  const stops = names.map((name) => listenShared(name, () => collection(db, name),
     (snapshot) => {
       if (!active || failed) return;
       Object.assign(sources, { [name]: snapshot.docs.map((d) => ({ ...d.data(), id: d.id })) });
@@ -51,7 +57,8 @@ export function subscribeRevenueSources(onData: (state: RevenueSourceState) => v
       if (!active) return;
       failed = true;
       onData({ sources: emptyRevenueSources, loading: false, error: 'Impossible de charger le registre complet. Réessayez.', cached: false });
-    }
+    },
+    { metadata: true }
   ));
   return () => { active = false; stops.forEach((stop) => stop()); };
 }

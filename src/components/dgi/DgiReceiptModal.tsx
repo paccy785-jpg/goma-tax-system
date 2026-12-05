@@ -17,6 +17,8 @@ import { formatMontant } from './DgiCalculImpotView';
 import { Button } from '../ui';
 import { DepartementFinancesSeal } from '../DepartementFinancesSeal';
 import { printOnePage } from '../../utils/printOnePage';
+import type { PublicReceiptContent } from '../../services/publicReceiptService';
+import { ReceiptQrBlock, useReceiptQr } from '../receipts/ReceiptQr';
 
 const IMPOT = 'Impôts professionnel et exceptionnel sur les rémunérations (IPR / IER)';
 
@@ -50,11 +52,48 @@ const declarationLabel = (d: DgiDeclaration, calculs: DgiCalculImpot[]) => {
   return c ? `Salaires du mois de ${moisLabel(c.salairesMois)} ${c.annee}` : '—';
 };
 
+const RECEIPT_NOTE =
+  'Ce reçu atteste du paiement ci-dessus, enregistré par le comptable. Un paiement enregistré ne peut être ni modifié ni annulé.';
+
+/**
+ * The receipt's public page — the same lines as the receipt on screen and on
+ * paper — opened by scanning its QR code. Kept in the DGI database.
+ */
+export function dgiReceiptContent(d: DgiDeclaration, calculs: DgiCalculImpot[]): PublicReceiptContent {
+  const montants = montantsPayesOf(d, calculs);
+  return {
+    receiptNumber: d.numeroQuittance || d.id,
+    numberLine: `Quittance N° ${d.numeroQuittance || '—'}`,
+    title: 'Reçu de paiement',
+    dateLine: frDay(d.dateQuittance),
+    office: 'Direction Provinciale des Impôts/DPI-NK',
+    statusLine: '',
+    rows: [
+      { label: 'Contribuable', value: d.contribuableName || '—' },
+      { label: 'Adresse', value: d.contribuableAdresse || '—' },
+      { label: 'Impôt', value: IMPOT },
+      { label: 'Déclaration', value: declarationLabel(d, calculs) },
+      { label: 'Mode de paiement', value: d.modePaiement || '—' },
+      { label: 'Date', value: frDay(d.date) },
+      { label: 'Qualité', value: d.qualite || '—' },
+      { label: 'Date de la quittance', value: frDay(d.dateQuittance) },
+      { label: 'Enregistré le', value: frDateTime(d.createdAt) },
+      { label: 'Enregistré par', value: d.createdByName || '—' },
+    ],
+    amounts: montants.length
+      ? montants.map((m) => ({ amount: formatMontant(m), words: enLettres(m) }))
+      : [{ amount: '—', words: '' }],
+    note: RECEIPT_NOTE,
+    voided: false,
+  };
+}
+
 /**
  * The receipt as the T6 prints it — the same content as on screen, line by
- * line, laid out by the T6 for its paper width (as the DPRNK receipts).
+ * line, laid out by the T6 for its paper width (as the DPRNK receipts). With
+ * `qrUrl`, the QR code of the receipt's public page closes the receipt.
  */
-export function dgiReceiptLines(d: DgiDeclaration, calculs: DgiCalculImpot[]): ReceiptLine[] {
+export function dgiReceiptLines(d: DgiDeclaration, calculs: DgiCalculImpot[], qrUrl?: string): ReceiptLine[] {
   const montants = montantsPayesOf(d, calculs);
   return [
     { k: 'text', text: 'RÉPUBLIQUE DÉMOCRATIQUE DU CONGO', align: 'center', bold: true },
@@ -85,15 +124,23 @@ export function dgiReceiptLines(d: DgiDeclaration, calculs: DgiCalculImpot[]): R
     ]),
     ...(montants.length === 0 ? [{ k: 'text', text: '—', align: 'center' } as ReceiptLine] : []),
     { k: 'rule' },
-    {
-      k: 'text',
-      text: 'Ce reçu atteste du paiement ci-dessus, enregistré par le comptable. Un paiement enregistré ne peut être ni modifié ni annulé.',
-    },
+    { k: 'text', text: RECEIPT_NOTE },
+    ...(qrUrl
+      ? ([
+          { k: 'space' },
+          { k: 'qr', text: qrUrl },
+          { k: 'text', text: 'Scannez pour vérifier ce reçu', align: 'center' },
+        ] as ReceiptLine[])
+      : []),
   ];
 }
 
-/** The T6 picked last on this computer — shared with the DPRNK receipts. */
-const STATION_PREF = 'goma_receipt_print_station';
+/**
+ * The T6 picked last on this computer for DGI receipts. Not the DPRNK key:
+ * the DGI portal has its own print stations, and sharing the key made each
+ * portal forget the other's choice whenever both were used on one computer.
+ */
+const STATION_PREF = 'goma_receipt_print_station_dgi';
 const readStationPref = () => {
   try {
     return localStorage.getItem(STATION_PREF) || '';
@@ -118,8 +165,9 @@ const JOB_STATUS: Record<PrintJob['status'], string> = {
 
 /**
  * The receipt of a payment recorded on the DGI Accountant tab: on screen, on
- * this computer's printer, or on the T6 — the same T6 Print Station as the
- * DPRNK receipts. Read-only: a recorded payment cannot be changed.
+ * this computer's printer, or on a T6 running the "DGI T6 Print Station" app
+ * (the DGI portal's own print stations). Read-only: a recorded payment cannot
+ * be changed.
  */
 export const DgiReceiptModal: React.FC<{
   payment: DgiDeclaration | null;
@@ -128,6 +176,9 @@ export const DgiReceiptModal: React.FC<{
 }> = ({ payment, calculs, onClose }) => {
   const sheetRef = useRef<HTMLDivElement>(null);
   const { userProfile } = useAuth();
+
+  // The QR code: the link to this receipt's public page.
+  const qr = useReceiptQr(payment ? `dgiPayment_${payment.id}` : null, payment ? dgiReceiptContent(payment, calculs) : null);
 
   const [stations, setStations] = useState<PrintStation[]>([]);
   const [stationId, setStationId] = useState<string>(readStationPref);
@@ -180,10 +231,13 @@ export const DgiReceiptModal: React.FC<{
     setSendError('');
     setJob(null);
     try {
+      // The QR code goes on the paper too; a receipt whose page could not be
+      // created still prints, without it.
+      const qrUrl = qr.url || (await qr.ensure().catch(() => ''));
       const id = await sendPrintJob({
         station,
         title: `Reçu DGI ${number}`,
-        lines: dgiReceiptLines(d, calculs),
+        lines: dgiReceiptLines(d, calculs, qrUrl),
         source: { kind: 'dgiPaymentReceipt', ref: number },
         actor: { uid: userProfile.uid, displayName: userProfile.displayName },
       });
@@ -300,20 +354,23 @@ export const DgiReceiptModal: React.FC<{
               )}
             </div>
 
-            <p className="mt-8 text-[11px] text-slate-500 leading-relaxed">
-              Ce reçu atteste du paiement ci-dessus, enregistré par le comptable. Un paiement enregistré ne peut être ni
-              modifié ni annulé.
-            </p>
+            <div className="mt-8 flex items-end justify-between gap-6">
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Ce reçu atteste du paiement ci-dessus, enregistré par le comptable. Un paiement enregistré ne peut être ni
+                modifié ni annulé.
+              </p>
+              <ReceiptQrBlock qrDataUrl={qr.qrDataUrl} error={qr.error} receiptNumber={number} />
+            </div>
           </div>
         </div>
 
         <div className="px-6 py-4 border-t border-line bg-surface2/50 shrink-0 space-y-3">
-          {/* Which T6 prints, and whether it is connected — the same T6 as DPRNK. */}
+          {/* Which T6 prints, and whether it is connected — the DGI portal's own T6s. */}
           <div className="flex flex-wrap items-center gap-2 text-[12px]">
             <span className="font-semibold text-muted">Imprimante :</span>
             {stations.length === 0 ? (
               <span className="text-warn font-semibold">
-                Aucun T6 connecté — ouvrez l’application « T6 Print Station » sur le T6.
+                Aucun T6 connecté — ouvrez l’application « DGI T6 Print Station » sur le T6.
               </span>
             ) : (
               <>

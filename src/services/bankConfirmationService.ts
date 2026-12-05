@@ -8,6 +8,7 @@ import {
   runTransaction,
   Unsubscribe,
 } from 'firebase/firestore';
+import { listenCollection, docsByFieldDesc } from './liveQuery';
 import { db } from '../firebase/config';
 import { UserRole } from '../types';
 import { logAuditEvent } from './dbService';
@@ -254,8 +255,14 @@ export function subscribeToBankConfirmations(
   /** How many confirmations to read — the reports ask for a larger window. */
   limitCount: number | null = null
 ): Unsubscribe {
-  return onSnapshot(
-    query(collection(db, BANK_CONFIRMATIONS_COLLECTION), orderBy('confirmedAt', 'desc'), ...(limitCount === null ? [] : [limit(limitCount)])),
+  return listenCollection(
+    {
+      key: BANK_CONFIRMATIONS_COLLECTION,
+      shared: limitCount === null,
+      sharedQuery: () => collection(db, BANK_CONFIRMATIONS_COLLECTION),
+      directQuery: () => query(collection(db, BANK_CONFIRMATIONS_COLLECTION), orderBy('confirmedAt', 'desc'), ...(limitCount === null ? [] : [limit(limitCount)])),
+      order: (s) => docsByFieldDesc(s, 'confirmedAt'),
+    },
     (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as BankConfirmation), id: d.id }))),
     (err) => {
       console.warn('[BankConfirmations] Listener error:', err);

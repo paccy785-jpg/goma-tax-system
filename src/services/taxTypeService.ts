@@ -1,4 +1,5 @@
 import { collection, doc, getDocs, query, setDoc, where, writeBatch } from 'firebase/firestore';
+import { readShared } from './liveQuery';
 import { db } from '../firebase/config';
 import { logAuditEvent } from './dbService';
 import { shiftDateString, todayDateString } from '../utils/date';
@@ -68,7 +69,7 @@ export const TAX_TYPES_COLLECTION = 'taxTypes';
  */
 export async function getTaxTypes(): Promise<TaxType[]> {
   try {
-    const snapshot = await getDocs(collection(db, TAX_TYPES_COLLECTION));
+    const snapshot = await readShared(TAX_TYPES_COLLECTION, () => collection(db, TAX_TYPES_COLLECTION));
     if (snapshot.empty) {
       for (const taxType of DEFAULT_TAX_TYPES) {
         try {

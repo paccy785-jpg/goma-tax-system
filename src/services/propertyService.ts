@@ -55,6 +55,22 @@ export function groupParcelsByOwner(parcels: PropertyParcel[]): ParcelOwnerGroup
 }
 
 /**
+ * How many distinct property owners the register holds: every proprietor with
+ * at least one property, counted once however many properties they have. An
+ * owner is identified as the register's owner blocks are — by the linked
+ * taxpayer, else by the filed owner name — and properties with no owner
+ * recorded are not counted as an owner.
+ */
+export function countParcelOwners(parcels: PropertyParcel[]): number {
+  const owners = new Set<string>();
+  for (const parcel of parcels) {
+    const key = parcelOwnerKey(parcel);
+    if (key !== 'unattached') owners.add(key);
+  }
+  return owners.size;
+}
+
+/**
  * Cadastral duty for one parcel.
  *
  * The tariff is expressed per m² for parcels measured by surface and per unit
