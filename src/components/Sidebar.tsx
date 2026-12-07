@@ -118,21 +118,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ).sort((a, b) => (items ? items.indexOf(a.id) - items.indexOf(b.id) : 0));
 
   // Department-owned modules render under their department group, not Workspace.
-  // Reception is pinned at the top; Departments sit below Workspace. In DPRNK
-  // the Announcement Board sits in Workspace right under Notifications; a
-  // portal that passes its own `items` (DGI) keeps it pinned under Reception.
+  // Reception is pinned at the top and Departments sit below Workspace, in both
+  // portals; everything else (Announcement Board and Field Agents included)
+  // is in Workspace, in the portal's order.
   const receptionItem = visibleItems.find((item) => item.id === 'reception');
-  const announcementItem = items ? visibleItems.find((item) => item.id === 'announcements') : undefined;
-  // DGI pins the Announcement Board under Reception; Field Agents follows it
-  // there as well, so the tab sits right below it in both portals.
-  const fieldAgentsItem = items ? visibleItems.find((item) => item.id === 'field-agents') : undefined;
   const workspaceItems = visibleItems.filter(
-    (item) =>
-      item.section === 'Workspace' &&
-      !item.department &&
-      item.id !== 'reception' &&
-      item !== announcementItem &&
-      item !== fieldAgentsItem
+    (item) => item.section === 'Workspace' && !item.department && item.id !== 'reception'
   );
   const adminItems = visibleItems.filter((item) => item.section === 'Administration');
   const departmentGroups = DEPARTMENTS.map((dept) => ({
@@ -330,13 +321,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Navigation list */}
         <div className="flex-1 overflow-y-auto px-4 py-5 scrollbar-thin scrollbar-thumb-white/10">
-          {(receptionItem || announcementItem || fieldAgentsItem) && (
-            <div className="mb-6 space-y-1">
-              {receptionItem && renderNavButton(receptionItem)}
-              {announcementItem && renderNavButton(announcementItem)}
-              {fieldAgentsItem && renderNavButton(fieldAgentsItem)}
-            </div>
-          )}
+          {receptionItem && <div className="mb-6 space-y-1">{renderNavButton(receptionItem)}</div>}
           {renderNavGroup('Workspace', workspaceItems)}
           {renderDepartments()}
           {renderNavGroup('Administration', adminItems)}

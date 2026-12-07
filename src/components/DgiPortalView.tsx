@@ -28,36 +28,39 @@ interface DgiPortalViewProps {
 }
 
 /**
- * The tabs of the DGI portal, in sidebar order. Each one is the same module as
- * the DPRNK tab of the same id, and follows the same role permissions — but on
- * the DGI portal's own database (see firebase/config): its own taxpayers, its
- * own user accounts, its own address hierarchy.
- * - reception:  Reception — the same module as on DPRNK (visitor queue and
- *               scheduled meetings), pinned above Workspace as on DPRNK, on the
- *               DGI database's own receptionEntries / scheduleEvents
- * - announcements: Announcement Board — the same module as on DPRNK (posts,
- *               issue threads, memos and the board schedule), pinned under
- *               Reception as on DPRNK, on the DGI database's own announcements
- *               / scheduleEvents
- * - payroll:    Payroll & Advances — the same module as on DPRNK, under the
- *               HR department group, with the DGI portal's own workspace
- * - expenses:   Recurring Expenses — the same module as on DPRNK, under the
- *               Finance department group, on the DGI database's own
- *               recurringExpenses / expenseRecords
- * - dashboard:  Dashboard (Tableau de bord) — the DPRNK layout on DGI data;
- *               first in Workspace and the landing tab, as on DPRNK
+ * The tabs of the DGI portal, in sidebar order — the order of the DPRNK
+ * portal's sidebar, keeping only the tabs the DGI portal has. Each one is the
+ * same module as the DPRNK tab of the same id, and follows the same role
+ * permissions — but on the DGI portal's own database (see firebase/config):
+ * its own taxpayers, its own user accounts, its own address hierarchy.
+ *
+ * Pinned at the top, as on DPRNK:
+ * - reception:  Reception — visitor queue and scheduled meetings, on the DGI
+ *               database's own receptionEntries / scheduleEvents
+ * Workspace, in DPRNK order:
+ * - dashboard:  Dashboard (Tableau de bord) — the landing tab
  * - businesses: Registration (Enregistrement)
- * - declarations: Declarations — between Registration and Accountant; its
- *               subtab Calcul d'impôt (not the DPRNK Declarations module)
- * - taxpayer-profile: Tax Payer Profile — right below Accountant: a taxpayer
- *               search field (not the DPRNK Tax Payer Profile module)
- * - bank-agent: Accountant — right below Registration: "Fill in declaration"
- *               and the saved declarations (not the DPRNK Accountant module)
+ * - declarations: Declarations — its subtab Calcul d'impôt (not the DPRNK
+ *               Declarations module)
+ * - taxpayer-profile: Tax Payer Profile — a taxpayer search field (not the
+ *               DPRNK Tax Payer Profile module)
+ * - bank-agent: Accountant — "Fill in declaration" and the saved declarations
+ *               (not the DPRNK Accountant module)
+ * - payments:   Payment History — DGI only, right below Accountant (on DPRNK
+ *               it is a subtab of Accountant)
+ * - announcements: Announcement Board — posts, issue threads, memos and the
+ *               board schedule, on the DGI database's own announcements
+ * - field-agents: Field Agents — right below the Announcement Board
+ * Departments:
+ * - payroll:    Payroll & Advances — under the HR department group
+ * - expenses:   Recurring Expenses — under the Finance department group, on
+ *               the DGI database's own recurringExpenses / expenseRecords
+ * Administration:
  * - settings:   Settings — the address hierarchy (Ville › Commune › Quartier ›
  *               Avenue) the enrolment card's address dropdowns read
  * - users:      Users — the DGI portal's own accounts
  */
-const DGI_TABS: NavigationItem[] = ['reception', 'announcements', 'field-agents', 'dashboard', 'businesses', 'declarations', 'bank-agent', 'payments', 'taxpayer-profile', 'payroll', 'expenses', 'settings', 'users'];
+const DGI_TABS: NavigationItem[] = ['reception', 'dashboard', 'businesses', 'declarations', 'taxpayer-profile', 'bank-agent', 'payments', 'announcements', 'field-agents', 'payroll', 'expenses', 'settings', 'users'];
 
 /**
  * Settings subtabs in the DGI portal: the address hierarchy, and the
