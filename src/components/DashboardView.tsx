@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { 
   Building2, 
   DollarSign, 
@@ -22,6 +22,7 @@ import { formatMoney } from '../utils/money';
 import { BRAND } from '../branding';
 import { useRevenueLedger } from '../hooks/useRevenueLedger';
 import { communeOf, isIssuedAssessment, paymentDayOf } from '../services/reportsService';
+import { DashboardAnalytics } from './dashboard/DashboardAnalytics';
 
 interface DashboardViewProps {
   userRole: UserRole;
@@ -206,6 +207,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const firstName = userName ? userName.split(' ')[0] : 'Officer';
 
+  // This year's collections, and the recovery rate — the same figures as
+  // Reports & Settlement (computeTaxTypeRevenue sums every head of tax).
+  const yearTotals = useMemo(() => {
+    const year = String(new Date().getFullYear());
+    const live = allPayments.filter((p) => !p.isVoided && (paymentDayOf(p) || '').startsWith(year));
+    // Recovery: of every notice issued (declarations, notes de perception,
+    // patente notices), the share already paid — a payment with no notice
+    // behind it cannot inflate it.
+    let assessed = 0;
+    let collected = 0;
+    for (const a of assessments) {
+      if (!isIssuedAssessment(a)) continue;
+      const due = a.amountDueUSD || 0;
+      if (due <= 0) continue;
+      assessed += due;
+      collected += Math.min(due, Math.max(0, a.amountPaidUSD || 0));
+    }
+    return {
+      year,
+      collectedUSD: live.reduce((s, p) => s + (p.amountPaidUSD || 0), 0),
+      receipts: live.length,
+      assessedUSD: assessed,
+      recoveredUSD: collected,
+      recoveryRate: assessed > 0 ? Math.round((collected / assessed) * 1000) / 10 : null,
+    };
+  }, [allPayments, assessments]);
+
   if (ledgerLoading || loading || ledgerError || error) return (
     <div className="space-y-4" role="status">
       <PageHeader title="Tableau de bord" />
@@ -258,6 +286,49 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           },
         ]}
       />
+
+      {/* Second row: the year so far, what is still owed, what is late, and
+          how much of what was assessed has been recovered. */}
+      <MetricStrip
+        columns={4}
+        className="!mt-0"
+        items={[
+          {
+            label: `Collected — ${yearTotals.year}`,
+            value: formatMoney(yearTotals.collectedUSD),
+            trend: `${yearTotals.receipts} ${yearTotals.receipts === 1 ? 'receipt' : 'receipts'}`,
+            trendType: 'sage',
+            subline: 'Year to date, all heads of tax',
+            icon: <TrendingUp className="w-4 h-4 text-sage" />,
+          },
+          {
+            label: 'Outstanding balance',
+            value: formatMoney(metrics.outstandingTotalUSD),
+            trend: `${metrics.outstandingCount} ${metrics.outstandingCount === 1 ? 'unpaid notice' : 'unpaid notices'}`,
+            trendType: metrics.outstandingCount > 0 ? 'warn' : 'sage',
+            subline: 'Declarations and notes not yet paid',
+            icon: <Clock className="w-4 h-4 text-warn" />,
+          },
+          {
+            label: 'Overdue',
+            value: formatMoney(metrics.overdueTotalUSD),
+            trend: `${metrics.overdueCount} past deadline`,
+            trendType: metrics.overdueCount > 0 ? 'danger' : 'sage',
+            subline: 'Past their payment deadline',
+            icon: <AlertTriangle className="w-4 h-4 text-danger" />,
+          },
+          {
+            label: 'Recovery rate',
+            value: yearTotals.recoveryRate === null ? '—' : `${yearTotals.recoveryRate.toLocaleString('fr-FR')} %`,
+            trend: `${formatMoney(yearTotals.recoveredUSD)} / ${formatMoney(yearTotals.assessedUSD)}`,
+            trendType: 'muted',
+            subline: 'Paid on the notices issued',
+            icon: <CheckCircle2 className="w-4 h-4 text-accent" />,
+          },
+        ]}
+      />
+
+      <DashboardAnalytics businesses={businesses} assessments={assessments} payments={allPayments} />
     </div>
   );
 };
