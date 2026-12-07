@@ -1,4 +1,5 @@
 import firebaseConfig from '../firebase-applet-config.json';
+import signingPublicKey from './signing-public-key.json';
 import { SEAL_MONOGRAM_PATH, SEAL_RING_PATH } from '../src/components/sealPaths';
 import type { PublicReceipt } from '../src/services/publicReceiptService';
 import './receipt.css';
@@ -13,11 +14,84 @@ import './receipt.css';
  * database. The rules allow reading one document by its token and never
  * listing, so nothing else of the system is reachable from here. Plain
  * TypeScript, no framework: the page stays small and fast on a phone.
+ *
+ * Offline: a field agent's phone may have no internet when it scans. The page
+ * keeps itself on the phone after its first visit (sw.js), and the QR code
+ * carries a signed copy of the receipt's key facts after `#o=` (made by
+ * api/sign.mjs). Without internet the page checks that signature with the
+ * public key below, so a forged or altered QR code is still caught; with
+ * internet, the registry itself stays the authority.
  */
 
 const DGI_DATABASE_ID = 'goma-tax-system-dgi';
 
 // ── Reading the receipt ─────────────────────────────────────────────────────
+
+/**
+ * Public half of the key api/sign.mjs signs offline copies with (ECDSA P-256).
+ * The private half lives only in the RECEIPT_SIGNING_KEY variable on Vercel.
+ */
+const OFFLINE_PUBLIC_KEY: JsonWebKey = signingPublicKey;
+
+/** The receipt's key facts, as carried by the QR code for offline checks. */
+interface OfflineReceipt {
+  dgi: boolean;
+  receiptNumber: string;
+  contribuable: string;
+  nif: string;
+  impot: string;
+  amount: string;
+  date: string;
+  reference: string;
+  voided: boolean;
+}
+
+function fromB64url(s: string): Uint8Array {
+  const b64 = s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4);
+  const bin = atob(b64);
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+/** The signed copy after `#o=` in the link, if the QR code carries one. */
+function readOfflineCode(): { payload: string; sig: string } | null {
+  const m = window.location.hash.match(/(?:^#|&)o=([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)/);
+  return m ? { payload: m[1], sig: m[2] } : null;
+}
+
+/**
+ * Checks the signed copy offline. Returns its facts when the signature is
+ * genuine (made by the registry for this very link), 'invalid' when not.
+ * Must match offlinePayload() in api/sign.mjs.
+ */
+async function verifyOfflineCode(token: string, code: { payload: string; sig: string }): Promise<OfflineReceipt | 'invalid'> {
+  try {
+    const key = await crypto.subtle.importKey('jwk', OFFLINE_PUBLIC_KEY, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    const ok = await crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      key,
+      fromB64url(code.sig),
+      new TextEncoder().encode(`${token}.${code.payload}`)
+    );
+    if (!ok) return 'invalid';
+    const f = new TextDecoder().decode(fromB64url(code.payload)).split('|');
+    if (f[0] !== '1' || f.length < 10) return 'invalid';
+    return {
+      dgi: f[1] === 'g',
+      receiptNumber: f[2],
+      contribuable: f[3],
+      nif: f[4],
+      impot: f[5],
+      amount: f[6],
+      date: f[7],
+      reference: f[8],
+      voided: f[9] === '1',
+    };
+  } catch {
+    return 'invalid';
+  }
+}
+
+class OfflineError extends Error {}
 
 function readLink() {
   const m = window.location.pathname.match(/^\/r\/([A-Za-z0-9_-]{20,64})\/?$/);
@@ -52,7 +126,18 @@ async function fetchReceipt(token: string, dgi: boolean): Promise<PublicReceipt 
     `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}` +
     `/databases/${encodeURIComponent(database)}/documents/publicReceipts/${encodeURIComponent(token)}` +
     `?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
-  const res = await fetch(url, { cache: 'no-store' });
+  // Give up after a few seconds: a phone "connected" without real internet
+  // should fall back to the offline check rather than wait.
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 7000);
+  let res: Response;
+  try {
+    res = await fetch(url, { cache: 'no-store', signal: controller.signal });
+  } catch {
+    throw new OfflineError('offline');
+  } finally {
+    window.clearTimeout(timer);
+  }
   if (res.status === 404) return null;
   if (res.status === 403) {
     const body = await res.text().catch(() => '');
@@ -197,6 +282,51 @@ function receiptSheet(r: PublicReceipt): HTMLElement {
   return sheet;
 }
 
+/** The receipt as its QR code carries it — shown when the phone is offline. */
+function offlineSheet(r: OfflineReceipt): HTMLElement {
+  const rows = h('dl', 'rp-rows');
+  const line = (label: string, value: string) => {
+    if (value) rows.append(h('div', 'rp-row', h('dt', '', label), h('dd', '', value)));
+  };
+  line('Contribuable', r.contribuable);
+  line('NIF', r.nif);
+  line('Impôt', r.impot);
+  line('Référence', r.reference);
+  return h(
+    'article',
+    `rp-sheet${r.voided ? ' rp-sheet--void' : ''}`,
+    r.voided ? h('div', 'rp-sheet__stamp', 'ANNULÉ') : null,
+    h(
+      'div',
+      'rp-mast',
+      h('div', 'rp-mast__country', 'République Démocratique du Congo'),
+      h('div', 'rp-mast__line', 'Département des Finances'),
+      seal('rp-mast__seal', r.dgi ? '#D00000' : undefined),
+      h('div', 'rp-mast__line', 'Coordination Provinciale des Finances du Nord-Kivu (CPF-NK)')
+    ),
+    h(
+      'div',
+      'rp-head',
+      h('div', 'rp-head__title', 'Reçu de paiement'),
+      h('div', 'rp-head__number', r.dgi ? `Quittance N° ${r.receiptNumber}` : `N° ${r.receiptNumber}`),
+      r.date ? h('div', 'rp-head__date', r.date) : null,
+      h('div', 'rp-chip rp-chip--offline', 'Vérifié hors connexion')
+    ),
+    rows,
+    h('div', 'rp-amount', h('div', 'rp-amount__item', h('div', 'rp-amount__head', h('span', '', 'Montant payé'), h('strong', '', r.amount || '—'))))
+  );
+}
+
+/** "Works offline on this phone", once the page is kept by the service worker. */
+function offlineBadge(): HTMLElement {
+  const badge = h('p', 'rp-offline-ready', 'Disponible hors connexion sur cet appareil');
+  badge.hidden = true;
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.ready.then(() => (badge.hidden = false)).catch(() => {});
+  }
+  return badge;
+}
+
 // ── The page ────────────────────────────────────────────────────────────────
 
 const { token, dgi } = readLink();
@@ -230,8 +360,38 @@ function show(...nodes: Node[]) {
   main.replaceChildren(...nodes);
 }
 
+async function showOffline(code: { payload: string; sig: string }) {
+  const r = await verifyOfflineCode(token, code);
+  if (r === 'invalid') {
+    show(
+      verdict(
+        'void',
+        'Reçu non authentique',
+        'La signature du QR code n’est pas valide : il a été modifié ou ne provient pas du registre officiel.'
+      ),
+      offlineBadge()
+    );
+    return;
+  }
+  document.title = `${r.voided ? 'Reçu annulé' : 'Reçu vérifié'} — ${r.receiptNumber}`;
+  show(
+    r.voided
+      ? verdict('void', 'Reçu annulé', 'Ce reçu figure au registre officiel, mais il a été annulé : il ne constitue pas une preuve de paiement.')
+      : verdict(
+          'ok',
+          'Reçu authentique',
+          'Vérifié hors connexion grâce à la signature du QR code. Une fois connecté, rouvrez ce lien pour voir le reçu complet et confirmer qu’il n’a pas été annulé depuis.'
+        ),
+    offlineSheet(r),
+    offlineBadge()
+  );
+}
+
 async function load() {
   show(verdict('loading', 'Vérification en cours…'));
+  const code = readOfflineCode();
+  // Plainly offline: check the signed copy straight away.
+  if (code && navigator.onLine === false) return showOffline(code);
   try {
     const r = await fetchReceipt(token, dgi);
     if (!r) {
@@ -258,15 +418,34 @@ async function load() {
         'p',
         'rp-foot',
         'Comparez cette page au reçu papier : chaque ligne doit être identique. Une différence signale un document modifié.'
-      )
+      ),
+      offlineBadge()
     );
   } catch (err) {
     console.warn('[Receipt] Could not read the receipt:', err);
+    // No internet (or no answer): the QR code's signed copy, when it has one.
+    if (code && err instanceof OfflineError) return showOffline(code);
     const retry = h('button', 'rp-retry', 'Réessayer') as HTMLButtonElement;
     retry.type = 'button';
     retry.addEventListener('click', () => void load());
-    show(verdict('error', 'Vérification impossible pour le moment', 'Vérifiez votre connexion internet, puis réessayez.'), retry);
+    show(
+      err instanceof OfflineError
+        ? verdict(
+            'error',
+            'Connexion nécessaire',
+            'Ce QR code a été imprimé avant la vérification hors connexion : connectez-vous à internet pour vérifier ce reçu.'
+          )
+        : verdict('error', 'Vérification impossible pour le moment', 'Vérifiez votre connexion internet, puis réessayez.'),
+      retry
+    );
   }
+}
+
+// Keep the page on the phone for offline checks (see sw.js).
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('[Receipt] Offline mode unavailable:', err));
+  });
 }
 
 if (token) void load();
@@ -275,6 +454,7 @@ else
     verdict(
       'missing',
       'Aucun reçu à afficher',
-      'Scannez le QR code imprimé sur un reçu de paiement pour en vérifier l’authenticité.'
-    )
+      'Scannez le QR code imprimé sur un reçu de paiement pour en vérifier l’authenticité. Ouvrez cette page une fois avec internet : elle reste ensuite disponible sur ce téléphone, même hors connexion.'
+    ),
+    offlineBadge()
   );

@@ -27,6 +27,13 @@ const currentUid = (): string => firebaseConfig.auth?.currentUser?.uid || '';
  *
  * Each portal keeps its receipts' copies in its own database; a DGI link
  * carries `?db=dgi` so the page reads the DGI database.
+ *
+ * Offline: field agents may scan with no internet. The link also carries,
+ * after `#o=`, a signed copy of the receipt's key facts (taxpayer, NIF, tax,
+ * amount, date, reference), made by the page's signing function
+ * (receipt-page/api/sign.mjs) from the stored page. The receipt page, kept on
+ * the phone after its first visit, checks that signature offline, so a forged
+ * or altered QR code is caught even without a connection.
  */
 
 export const PUBLIC_RECEIPTS_COLLECTION = 'publicReceipts';
@@ -123,6 +130,32 @@ function clean(content: PublicReceiptContent): PublicReceiptContent {
 const urlCache = new Map<string, string>();
 
 /**
+ * The link with its signed offline copy appended (`#o=…`). When the signing
+ * service cannot be reached, the plain link is returned: the QR code then
+ * still works online, just not offline.
+ */
+async function withOfflineCopy(url: string, token: string): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const db = activePortal() === 'dgi' ? '&db=dgi' : '';
+    const res = await fetch(`${PUBLIC_RECEIPT_BASE_URL}/api/sign?t=${encodeURIComponent(token)}${db}`, {
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = (await res.json()) as { o?: string };
+    if (!body.o || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(body.o)) throw new Error('No offline copy.');
+    return `${url}#o=${body.o}`;
+  } catch (err) {
+    console.warn('[Public receipt] Offline copy unavailable; the QR code will need a connection:', err);
+    return url;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * The public link of a receipt, created the first time the receipt is shown.
  *
  * `receiptKey` identifies the receipt for good (e.g. `foncier_<calcId>`,
@@ -163,8 +196,10 @@ export async function ensurePublicReceipt(receiptKey: string, content: PublicRec
     return fresh;
   });
   if (!token) throw new Error('Public receipt link missing its token.');
-  const url = publicReceiptUrl(token);
-  urlCache.set(cacheKey, url);
+  const plain = publicReceiptUrl(token);
+  const url = await withOfflineCopy(plain, token);
+  // Remember only complete links, so a later display retries the offline copy.
+  if (url !== plain) urlCache.set(cacheKey, url);
   return url;
 }
 

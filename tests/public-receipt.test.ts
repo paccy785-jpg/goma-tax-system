@@ -25,3 +25,10 @@ test('receipt numbers and old QR payloads are not taken for links', () => {
   assert.equal(tokenFromPublicReceiptUrl('{"app":"GOMA-PATENTE-TAX","rec":"REC-2026-00043"}'), null);
   assert.equal(tokenFromPublicReceiptUrl(`${PUBLIC_RECEIPT_BASE_URL}/r/short`), null);
 });
+
+test('a link carrying its signed offline copy still gives back its token and portal', () => {
+  const offline = `${publicReceiptUrl(TOKEN, 'dprnk')}#o=MXxkfFJE.Q4b5ZTThjF`;
+  assert.deepEqual(tokenFromPublicReceiptUrl(offline), { token: TOKEN, portal: 'dprnk' });
+  const dgiOffline = `${publicReceiptUrl(TOKEN, 'dgi')}#o=MXxnfFJE.Q4b5ZTThjF`;
+  assert.deepEqual(tokenFromPublicReceiptUrl(dgiOffline), { token: TOKEN, portal: 'dgi' });
+});

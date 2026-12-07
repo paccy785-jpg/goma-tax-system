@@ -231,3 +231,14 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .rp-spinner { animation: none; }
 }
+
+/* ── Offline ── */
+.rp-chip--offline { background: #eef1f6; border-color: #cfd6e3; color: var(--navy2); }
+.rp-offline-ready {
+  margin: 14px 6px 0;
+  font-size: 12.5px;
+  color: var(--ok);
+  text-align: center;
+}
+.rp-offline-ready::before { content: '● '; }
+.rp-offline-ready[hidden] { display: none; }

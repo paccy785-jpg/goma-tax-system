@@ -36,7 +36,7 @@ export function useReceiptQr(receiptKey: string | null, content: PublicReceiptCo
         if (!alive) return;
         setUrl(link);
         const image = await QRCode.toDataURL(link, {
-          width: 280,
+          width: 360,
           margin: 1,
           errorCorrectionLevel: 'M',
           color: { dark: '#0f172a', light: '#ffffff' },
@@ -71,9 +71,9 @@ export const ReceiptQrBlock: React.FC<{
   <div className={`flex flex-col items-center shrink-0 ${className}`}>
     <div className="p-1 bg-white rounded-[8px] border border-slate-900">
       {qrDataUrl ? (
-        <img src={qrDataUrl} alt={`QR code — reçu ${receiptNumber}`} className="w-[96px] h-[96px] block" />
+        <img src={qrDataUrl} alt={`QR code — reçu ${receiptNumber}`} className="w-[116px] h-[116px] block" />
       ) : (
-        <div className="w-[96px] h-[96px] flex items-center justify-center bg-slate-50 text-slate-300">
+        <div className="w-[116px] h-[116px] flex items-center justify-center bg-slate-50 text-slate-300">
           <QrCode className="w-9 h-9" />
         </div>
       )}
