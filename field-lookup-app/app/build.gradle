@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Each build gets a higher version, so a phone installs a new build over the
+// previous one. GitHub Actions passes its run number (-PbuildNumber=…).
+def buildNumber = (project.findProperty('buildNumber') ?: '1') as Integer
+
+android {
+    namespace 'cd.dprnk.fieldlookup'
+    compileSdk 34
+
+    defaultConfig {
+        // DPRNK only: this app reads the DPRNK database, never the DGI one.
+        applicationId 'cd.dprnk.fieldlookup'
+        minSdk 24
+        targetSdk 34
+        versionCode buildNumber
+        versionName "1.0.${buildNumber}"
+    }
+
+    // The same signing key for every build, when GitHub provides one
+    // (secret FIELD_APP_KEYSTORE), so each new build installs over the last.
+    def ks = System.getenv('FIELD_APP_KEYSTORE_FILE')
+    signingConfigs {
+        if (ks) {
+            shared {
+                storeFile file(ks)
+                storePassword System.getenv('FIELD_APP_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('FIELD_APP_KEY_ALIAS')
+                keyPassword System.getenv('FIELD_APP_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (ks) signingConfig signingConfigs.shared
+        }
+        release {
+            minifyEnabled false
+            if (ks) signingConfig signingConfigs.shared
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Serves the bundled screens from https://appassets.androidplatform.net,
+    // a real web origin (needed by Firebase sign-in and the offline cache).
+    implementation 'androidx.webkit:webkit:1.11.0'
+}

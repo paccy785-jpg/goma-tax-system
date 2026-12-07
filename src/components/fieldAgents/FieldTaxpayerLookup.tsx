@@ -35,6 +35,7 @@ import { DeclarationReceiptModal } from '../bank/DeclarationReceiptModal';
 import { OfficialReceiptModal } from '../OfficialReceiptModal';
 import { Badge, Button, EmptyState, MetricStrip, Panel } from '../ui';
 import { formatMoney } from '../../utils/money';
+import { printHtmlNatively } from '../../utils/nativePrint';
 
 /**
  * Field Agents → Taxpayer lookup.
@@ -119,6 +120,17 @@ const escapeHtml = (s: string) =>
  * (sidebar, header, table) never reaches the paper.
  */
 function printElement(el: HTMLElement, title: string) {
+  const styles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
+    .map((n) => n.outerHTML)
+    .join('');
+  const html =
+    `<!doctype html><html lang="${document.documentElement.lang || 'en'}"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>${styles}` +
+    `<style>@page{size:A4 portrait;margin:12mm}html,body{background:#fff!important;margin:0}` +
+    `.fa-doc-sheet{border:0!important;box-shadow:none!important;border-radius:0!important}</style></head>` +
+    `<body>${el.outerHTML}</body></html>`;
+  // In the Taxpayer Lookup Android app, the app prints the page itself.
+  if (printHtmlNatively(html, title)) return;
+
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
@@ -129,16 +141,8 @@ function printElement(el: HTMLElement, title: string) {
     frame.remove();
     return;
   }
-  const styles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
-    .map((n) => n.outerHTML)
-    .join('');
   doc.open();
-  doc.write(
-    `<!doctype html><html lang="${document.documentElement.lang || 'en'}"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>${styles}` +
-      `<style>@page{size:A4 portrait;margin:12mm}html,body{background:#fff!important;margin:0}` +
-      `.fa-doc-sheet{border:0!important;box-shadow:none!important;border-radius:0!important}</style></head>` +
-      `<body>${el.outerHTML}</body></html>`
-  );
+  doc.write(html);
   doc.close();
   const go = () => {
     win.focus();
@@ -540,6 +544,7 @@ export const FieldTaxpayerLookup: React.FC = () => {
           {/* ── Figures ── */}
           <MetricStrip
             columns={4}
+            className="max-sm:grid-cols-2 max-sm:gap-3"
             items={[
               {
                 label: 'Declarations',
@@ -606,7 +611,51 @@ export const FieldTaxpayerLookup: React.FC = () => {
                 />
               </div>
             ) : (
-              <div className="overflow-x-auto scrollbar-thin">
+              <>
+              {/* On a phone: one card per declaration (the table needs a wide screen). */}
+              <ul className="sm:hidden divide-y divide-line">
+                {shownDocs.map((d) => (
+                  <li key={d.key} className="px-4 py-4">
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={`w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 ${
+                          d.kind === 'foncier' ? 'bg-accent-soft text-accent' : 'bg-sage/12 text-sage'
+                        }`}
+                      >
+                        <FileText className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-3">
+                          <span className="font-semibold text-ink text-sm">{RECEIPT_KIND_LABELS[d.kind]}</span>
+                          <span className="font-semibold text-ink text-sm tabular-nums whitespace-nowrap">{formatMoney(d.amountUSD)}</span>
+                        </div>
+                        <div className="mt-0.5 text-xs text-muted">
+                          <span className="font-mono">{shortRef(d.calc.id)}</span> · <Covers doc={d} />
+                        </div>
+                        <div className="mt-0.5 text-xs text-muted tabular-nums">
+                          <span>Filed on</span> {fmtDate(d.filedAt)}
+                        </div>
+                        <div className="mt-2.5 flex items-center justify-between gap-3">
+                          {d.confirmation ? (
+                            <span className="inline-flex items-center gap-2 min-w-0">
+                              <Badge variant="sage" size="sm">Paid</Badge>
+                              <span className="font-mono text-[11px] text-muted truncate">{receiptNumberOf(d.confirmation)}</span>
+                            </span>
+                          ) : d.amountUSD > 0 ? (
+                            <Badge variant="warn" size="sm">Awaiting payment</Badge>
+                          ) : (
+                            <Badge variant="neutral" size="sm">Nothing due</Badge>
+                          )}
+                          <Button variant="secondary" size="sm" icon={<ArrowUpRight className="w-3.5 h-3.5" />} onClick={() => setOpenDoc(d)}>
+                            View
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="hidden sm:block overflow-x-auto scrollbar-thin">
                 <table className="premium-table w-full min-w-[820px] text-left border-collapse font-sans">
                   <thead>
                     <tr className="border-b border-line bg-surface2/50">
@@ -665,6 +714,7 @@ export const FieldTaxpayerLookup: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </Panel>
 
@@ -680,7 +730,39 @@ export const FieldTaxpayerLookup: React.FC = () => {
               </div>
             ) : (
               <>
-                <div className="overflow-x-auto scrollbar-thin">
+                {/* On a phone: one card per payment (the table needs a wide screen). */}
+                <ul className="sm:hidden divide-y divide-line">
+                  {payments.map((p) => (
+                    <li key={p.key} className={`px-4 py-4 ${p.voided ? 'opacity-60' : ''}`}>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="font-semibold text-ink text-sm min-w-0">{p.forLabel}</span>
+                        <span className="font-semibold text-ink text-sm tabular-nums whitespace-nowrap">
+                          {p.voided ? (
+                            <span className="inline-flex items-center gap-2">
+                              <Badge variant="danger" size="sm">Voided</Badge>
+                              <span className="line-through">{formatMoney(p.amountUSD)}</span>
+                            </span>
+                          ) : (
+                            formatMoney(p.amountUSD)
+                          )}
+                        </span>
+                      </div>
+                      {p.detail && <div className="mt-0.5 text-xs text-muted break-words">{p.detail}</div>}
+                      <div className="mt-1 text-xs text-muted tabular-nums">
+                        {fmtDate(p.date)} · <span className="font-mono">{p.receiptNumber || '—'}</span>
+                      </div>
+                      <div className="mt-0.5 text-xs text-muted">
+                        <span className="font-mono">{p.reference || '—'}</span> · {p.mode}
+                      </div>
+                      <div className="mt-2.5 flex justify-end">
+                        <Button variant="ghost" size="sm" icon={<ReceiptText className="w-3.5 h-3.5" />} onClick={() => viewReceipt(p)}>
+                          Receipt
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden sm:block overflow-x-auto scrollbar-thin">
                   <table className="premium-table w-full min-w-[880px] text-left border-collapse font-sans">
                     <thead>
                       <tr className="border-b border-line bg-surface2/50">

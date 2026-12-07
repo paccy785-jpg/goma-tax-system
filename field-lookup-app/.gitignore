@@ -1,0 +1,7 @@
+# Built by GitHub Actions (or locally) from src/fieldApp — never edited by hand.
+app/src/main/assets/www/
+build/
+app/build/
+.gradle/
+local.properties
+*.apk

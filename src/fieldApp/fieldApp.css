@@ -1,0 +1,10 @@
+/* The web app's stylesheet, with every class used by its screens: the app is
+   built from its own folder, so Tailwind is told where the screens live. */
+@import "../index.css";
+@source "../";
+
+html,
+body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}

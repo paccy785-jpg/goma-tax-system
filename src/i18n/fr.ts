@@ -1972,5 +1972,23 @@ export const FR: Record<string, string> = {
 "Audit sanction": "Sanction d’audit",
 "Urban Commune": "Commune urbaine",
 "All clear": "Rien à signaler",
-"Collected — This Month": "Encaissé — ce mois-ci"
+"Collected — This Month": "Encaissé — ce mois-ci",
+// DPRNK Taxpayer Lookup app (src/fieldApp)
+"Sign in": "Se connecter",
+"Live": "En direct",
+"Offline — showing saved data": "Hors ligne — données enregistrées",
+"Offline — connect to the internet to sign in.": "Hors ligne — connectez-vous à internet pour vous identifier.",
+"Invalid email or password. Please try again.": "E-mail ou mot de passe incorrect. Veuillez réessayer.",
+"No internet connection. Connect to sign in the first time.": "Pas de connexion internet. Connectez-vous pour la première identification.",
+"Too many attempts. Wait a few minutes, then try again.": "Trop de tentatives. Patientez quelques minutes, puis réessayez.",
+"Connecting to the DPRNK register…": "Connexion au registre DPRNK…",
+"DPRNK portal only": "Portail DPRNK uniquement",
+"This app reads the DPRNK database only.": "Cette application ne lit que la base de données DPRNK.",
+"No access to the DPRNK portal": "Aucun accès au portail DPRNK",
+"This account is not a DPRNK account. Sign in with a DPRNK officer account.": "Ce compte n’est pas un compte DPRNK. Identifiez-vous avec un compte d’agent DPRNK.",
+"Access requested": "Accès demandé",
+"Your request to use the DPRNK portal is waiting for an administrator.": "Votre demande d’accès au portail DPRNK attend la validation d’un administrateur.",
+"This account has been suspended. Contact an administrator.": "Ce compte a été suspendu. Contactez un administrateur.",
+"Field Agents is not open to your role": "Agents de terrain n’est pas ouvert à votre rôle",
+"Ask an administrator to give your role access to Field Agents.": "Demandez à un administrateur d’ouvrir Agents de terrain à votre rôle."
 };

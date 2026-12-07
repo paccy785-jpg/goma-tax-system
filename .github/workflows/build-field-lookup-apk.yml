@@ -1,0 +1,78 @@
+name: Build DPRNK Taxpayer Lookup APK
+
+# The app is the web app's Taxpayer lookup subtab (src/fieldApp mounts the
+# same component), so it is rebuilt whenever the web app's code changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'field-lookup-app/**'
+      - 'firebase-applet-config.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/build-field-lookup-apk.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install the web app's packages
+        run: npm ci --no-audit --no-fund
+
+      - name: Build the lookup screens into the app
+        run: npx vite build -c field-lookup-app/web/vite.config.ts
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      # The same signing key for every build when the secrets exist (see
+      # field-lookup-app/README.md); otherwise a debug key.
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.FIELD_APP_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/field-app.keystore"
+            echo "FIELD_APP_KEYSTORE_FILE=$RUNNER_TEMP/field-app.keystore" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build the APK
+        working-directory: field-lookup-app
+        env:
+          FIELD_APP_KEYSTORE_PASSWORD: ${{ secrets.FIELD_APP_KEYSTORE_PASSWORD }}
+          FIELD_APP_KEY_ALIAS: ${{ secrets.FIELD_APP_KEY_ALIAS }}
+          FIELD_APP_KEY_PASSWORD: ${{ secrets.FIELD_APP_KEY_PASSWORD }}
+        run: |
+          gradle assembleDebug -PbuildNumber=${{ github.run_number }} --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk DPRNK-Taxpayer-Lookup.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DPRNK-Taxpayer-Lookup
+          path: field-lookup-app/DPRNK-Taxpayer-Lookup.apk
+
+      - name: Publish it as the "field-lookup-latest" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: field-lookup-latest
+          name: DPRNK Taxpayer Lookup (latest)
+          files: field-lookup-app/DPRNK-Taxpayer-Lookup.apk
+          make_latest: false
