@@ -23,6 +23,10 @@ Each receipt ends with a QR code: the link to the receipt's public page
 receipt is genuine. The web app sends it as a `qr` line; this app draws it
 with ZXing. Versions before 1.4.0 print the link as text instead.
 
+Since 1.4.1 the code is drawn at 80% of the paper width: the link now carries
+a signed copy of the receipt so field agents can check it offline, which makes
+the code denser.
+
 ## Build
 
 The APK is built by GitHub Actions (`ci/build-apk.yml` — in the GitHub repository it lives at `.github/workflows/build-apk.yml`) on every
