@@ -311,6 +311,11 @@ const PATTERNS: [RegExp, (...m: string[]) => string][] = [
   // A month and its year, as the TVA declarations and payments show them.
   [/^(Janvier|Février|Mars|Avril|Mai|Juin|Juillet|Août|Septembre|Octobre|Novembre|Décembre) (\d{4})$/, (_, m, y) => `${t(m)} ${y}`],
   [/^Année (\d{4})$/, (_, y) => `Year ${y}`],
+  [/^Année (\d{4}) · (.+)$/, (_, y, n) => `Year ${y} · ${t(n)}`],
+  [/^Exercice (\d{4})$/, (_, y) => `Financial year ${y}`],
+  [/^Quittance n° (.+)$/, (_, x) => `Receipt no. ${x}`],
+  [/^Récépissé n° (.+)$/, (_, x) => `Acknowledgement slip no. ${x}`],
+  [/^Attestation n° (.+)$/, (_, x) => `Payment certificate no. ${x}`],
   [/^Déclaration du (\d{2}\/\d{2}\/\d{4})$/, (_, d) => `Declaration of ${d}`],
   [/^(?:[A-Z]{2,6} )?Parcelle [^,]+(?:, (?:[A-Z]{2,6} )?Parcelle [^,]+)*$/, (m) => m.replace(/Parcelle/g, 'Parcel')],
   [/^(Bailleur|Locataire) · Pour : (.+)$/, (_, w, x) => `${w === 'Bailleur' ? 'Landlord' : 'Tenant'} · For: ${x}`],

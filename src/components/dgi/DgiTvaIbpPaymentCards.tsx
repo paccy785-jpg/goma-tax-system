@@ -18,6 +18,11 @@ import {
   type DgiIbpDeclaration,
   type DgiIbpPaiement,
 } from '../../services/dgiIbpService';
+import {
+  saveDgiIbpPetitePaiement,
+  type DgiIbpPetiteDeclaration,
+  type DgiIbpPetitePaiement,
+} from '../../services/dgiIbpPetitesService';
 import type { Business, UserRole } from '../../types';
 
 type Actor = { uid: string; displayName: string; role: UserRole };
@@ -33,6 +38,22 @@ export const figureText = (n: number) =>
 
 /** The address shown under a taxpayer — the same line as on the other cards. */
 const adresseOf = (b: Business) => [b.physicalAddress, b.quartier, b.commune].filter(Boolean).join(', ');
+
+/**
+ * The taxpayer of the declaration whose row opened the card: from the
+ * registry, or — if it has not loaded or no longer lists them — as the
+ * declaration names them.
+ */
+function taxpayerOf(
+  taxpayers: Business[],
+  d?: { contribuableId: string; contribuableName?: string; contribuableNif?: string } | null,
+): Business | null {
+  if (!d) return null;
+  return (
+    taxpayers.find((b) => b.id === d.contribuableId) ||
+    ({ id: d.contribuableId, businessName: d.contribuableName || '', nif: d.contribuableNif || '' } as Business)
+  );
+}
 
 /** The same number, however it is spelled (spaces, case). */
 const sameNumber = (a: string, b: string) =>
@@ -126,8 +147,9 @@ function useDeclarationChoice<D extends { id: string; contribuableId: string; cr
   declarations: D[],
   paiements: { declarationId?: string }[],
   contribuable: Business | null,
+  initialId = '',
 ) {
-  const [declarationId, setDeclarationId] = useState('');
+  const [declarationId, setDeclarationId] = useState(initialId);
   const mine = useMemo(
     () =>
       contribuable
@@ -162,10 +184,17 @@ export const FillTvaPaiementCard: React.FC<{
   declarations: DgiTvaDeclaration[];
   paiements: DgiTvaPaiement[];
   actor: Actor;
+  /** The declaration whose row button opened the card: its taxpayer and itself come pre-selected. */
+  initialDeclaration?: DgiTvaDeclaration | null;
   onClose: () => void;
-}> = ({ taxpayers, declarations, paiements, actor, onClose }) => {
-  const [contribuable, setContribuable] = useState<Business | null>(null);
-  const { mine, chosen, gone, setDeclarationId, missingMessage } = useDeclarationChoice(declarations, paiements, contribuable);
+}> = ({ taxpayers, declarations, paiements, actor, initialDeclaration, onClose }) => {
+  const [contribuable, setContribuable] = useState<Business | null>(() => taxpayerOf(taxpayers, initialDeclaration));
+  const { mine, chosen, gone, setDeclarationId, missingMessage } = useDeclarationChoice(
+    declarations,
+    paiements,
+    contribuable,
+    initialDeclaration?.id,
+  );
   const montant = chosen ? chosen.tvaNetteAVerser ?? 0 : null;
   const [modePaiement, setModePaiement] = useState<string>(DGI_MODES_PAIEMENT[0]);
   const [numeroRecepisse, setNumeroRecepisse] = useState('');
@@ -338,10 +367,17 @@ export const FillIbpPaiementCard: React.FC<{
   declarations: DgiIbpDeclaration[];
   paiements: DgiIbpPaiement[];
   actor: Actor;
+  /** The declaration whose row button opened the card: its taxpayer and itself come pre-selected. */
+  initialDeclaration?: DgiIbpDeclaration | null;
   onClose: () => void;
-}> = ({ taxpayers, declarations, paiements, actor, onClose }) => {
-  const [contribuable, setContribuable] = useState<Business | null>(null);
-  const { mine, chosen, gone, setDeclarationId, missingMessage } = useDeclarationChoice(declarations, paiements, contribuable);
+}> = ({ taxpayers, declarations, paiements, actor, initialDeclaration, onClose }) => {
+  const [contribuable, setContribuable] = useState<Business | null>(() => taxpayerOf(taxpayers, initialDeclaration));
+  const { mine, chosen, gone, setDeclarationId, missingMessage } = useDeclarationChoice(
+    declarations,
+    paiements,
+    contribuable,
+    initialDeclaration?.id,
+  );
   const [modePaiement, setModePaiement] = useState('');
   /** Montant payé, kept as typed; pre-filled with SOLDE A PAYER of the declaration chosen. */
   const [montantPaye, setMontantPaye] = useState('');
@@ -529,6 +565,192 @@ export const FillIbpPaiementCard: React.FC<{
           <FieldError text={errors.dateDepot} />
         </div>
       </section>
+    </CardFrame>
+  );
+};
+
+/**
+ * The IBP-PE "Fill in declaration" card: the taxpayer, the IBP-PE declaration
+ * paid (its year), the Montant payé (the declaration's own, the sum of its two
+ * quotités), MODE DE PAIEMENT (Espèces), N° du récépissé, Date du récépissé.
+ */
+export const FillIbpPetitesPaiementCard: React.FC<{
+  taxpayers: Business[];
+  declarations: DgiIbpPetiteDeclaration[];
+  paiements: DgiIbpPetitePaiement[];
+  actor: Actor;
+  /** The declaration whose row button opened the card: its taxpayer and itself come pre-selected. */
+  initialDeclaration?: DgiIbpPetiteDeclaration | null;
+  onClose: () => void;
+}> = ({ taxpayers, declarations, paiements, actor, initialDeclaration, onClose }) => {
+  const [contribuable, setContribuable] = useState<Business | null>(() => taxpayerOf(taxpayers, initialDeclaration));
+  const { mine, chosen, gone, setDeclarationId, missingMessage } = useDeclarationChoice(
+    declarations,
+    paiements,
+    contribuable,
+    initialDeclaration?.id,
+  );
+  const montant = chosen ? chosen.montantPaye : null;
+  const [modePaiement, setModePaiement] = useState<string>(DGI_MODES_PAIEMENT[0]);
+  const [numeroRecepisse, setNumeroRecepisse] = useState('');
+  const [dateRecepisse, setDateRecepisse] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const border = (k: string) => (errors[k] ? 'border-danger' : 'border-line');
+
+  const save = async () => {
+    if (saving) return;
+    const e: Record<string, string> = {};
+    if (!contribuable) e.contribuable = 'Choisissez le contribuable.';
+    else if (!chosen) e.declaration = missingMessage;
+    if (!numeroRecepisse.trim()) e.numeroRecepisse = 'Saisissez le numéro du récépissé.';
+    else if (paiements.some((p) => sameNumber(p.numeroRecepisse || '', numeroRecepisse))) {
+      e.numeroRecepisse = 'Ce numéro de récépissé a déjà été utilisé pour un autre paiement.';
+    }
+    if (!dateRecepisse) e.dateRecepisse = 'Saisissez la date du récépissé.';
+    else if (dateRecepisse > todayDateString()) e.dateRecepisse = 'La date du récépissé ne peut pas être dans le futur.';
+    setErrors(e);
+    if (Object.keys(e).length > 0 || !contribuable || !chosen || montant === null) {
+      setFormError('Corrigez les champs signalés en rouge.');
+      return;
+    }
+    setFormError('');
+    setSaving(true);
+    try {
+      await saveDgiIbpPetitePaiement(
+        {
+          declarationId: chosen.id,
+          contribuableId: contribuable.id,
+          contribuableName: contribuable.businessName || chosen.contribuableName || '',
+          contribuableNif: contribuable.nif || chosen.contribuableNif || '',
+          contribuableAdresse: adresseOf(contribuable) || chosen.contribuableAdresse || '',
+          annee: chosen.annee,
+          modePaiement,
+          montantPaye: montant,
+          numeroRecepisse,
+          dateRecepisse,
+        },
+        actor,
+      );
+      onClose();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'L’enregistrement a échoué. Réessayez.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <CardFrame
+      eyebrow="Impôt sur les bénéfices et profits — petites entreprises"
+      saving={saving}
+      formError={formError}
+      onClose={onClose}
+      onSave={save}
+    >
+      <TaxpayerSearch
+        id="dgi-acct-ibp-petites-contribuable"
+        label="Contribuable"
+        hint="Nom, NIF ou commune"
+        taxpayers={taxpayers}
+        value={contribuable}
+        onChange={(b) => {
+          setContribuable(b);
+          setDeclarationId('');
+          setErrors((x) => ({ ...x, contribuable: '', declaration: '' }));
+        }}
+        error={errors.contribuable || undefined}
+        showAllOnFocus
+      />
+      {/* The IBP-PE declaration paid — its year (Declarations tab). */}
+      <div>
+        <Label htmlFor="dgi-acct-ibp-petites-declaration">Déclaration</Label>
+        <select
+          id="dgi-acct-ibp-petites-declaration"
+          value={chosen?.id || (gone ? '__gone' : '')}
+          onChange={(e) => setDeclarationId(e.target.value)}
+          disabled={!contribuable || mine.length === 0}
+          className={`${inputClass} ${border('declaration')} cursor-pointer disabled:cursor-not-allowed disabled:text-muted`}
+        >
+          {!contribuable ? (
+            <option value="">Choisir le contribuable d’abord</option>
+          ) : mine.length === 0 ? (
+            <option value="">Aucune déclaration pour ce contribuable</option>
+          ) : (
+            <>
+              {gone && (
+                <option value="__gone" disabled>
+                  — Choisir une déclaration —
+                </option>
+              )}
+              {mine.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.annee !== undefined ? `Année ${d.annee}` : 'Déclaration'} — {d.natureActivite}
+                </option>
+              ))}
+            </>
+          )}
+        </select>
+        <FieldError text={errors.declaration || (gone ? missingMessage : '')} />
+      </div>
+      {/* Montant payé — the declaration's own (quotités 60 % + 40 %). */}
+      <div>
+        <Label htmlFor="dgi-acct-ibp-petites-montant">Montant payé</Label>
+        <input
+          id="dgi-acct-ibp-petites-montant"
+          type="text"
+          readOnly
+          tabIndex={-1}
+          value={montant === null ? '' : figureText(montant)}
+          placeholder="—"
+          className={`${inputClass} border-line tabular-nums font-semibold bg-surface2/60 cursor-default`}
+        />
+        <p className="mt-1 text-[11px] text-muted">Montant payé de la déclaration choisie (onglet Declarations).</p>
+      </div>
+      <div>
+        <Label htmlFor="dgi-acct-ibp-petites-mode">Mode de paiement</Label>
+        <select
+          id="dgi-acct-ibp-petites-mode"
+          value={modePaiement}
+          onChange={(e) => setModePaiement(e.target.value)}
+          className={`${inputClass} border-line cursor-pointer`}
+        >
+          {DGI_MODES_PAIEMENT.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label htmlFor="dgi-acct-ibp-petites-num-recepisse">N° du récépissé</Label>
+        <input
+          id="dgi-acct-ibp-petites-num-recepisse"
+          type="text"
+          autoComplete="off"
+          value={numeroRecepisse}
+          onChange={(e) => {
+            setNumeroRecepisse(e.target.value);
+            setErrors((x) => ({ ...x, numeroRecepisse: '' }));
+          }}
+          className={`${inputClass} ${border('numeroRecepisse')} font-mono tabular-nums`}
+        />
+        <FieldError text={errors.numeroRecepisse} />
+      </div>
+      <div>
+        <Label htmlFor="dgi-acct-ibp-petites-date-recepisse">Date du récépissé</Label>
+        <input
+          id="dgi-acct-ibp-petites-date-recepisse"
+          type="date"
+          value={dateRecepisse}
+          onChange={(e) => {
+            setDateRecepisse(e.target.value);
+            setErrors((x) => ({ ...x, dateRecepisse: '' }));
+          }}
+          className={`${inputClass} ${border('dateRecepisse')} cursor-pointer`}
+        />
+        <FieldError text={errors.dateRecepisse} />
+      </div>
     </CardFrame>
   );
 };

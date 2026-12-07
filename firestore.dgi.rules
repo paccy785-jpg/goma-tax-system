@@ -643,6 +643,41 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Payments of the IBP-PE declarations (Accountant tab → "Fill in
+    // declaration") — final once saved, one per declaration (derived id),
+    // filed in the caller's own name by the roles that may file a payment.
+    match /dgiIbpPetitesPaiements/{payId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Supervisor', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // "Confirm payment" (Accountant tab): one confirmation per filled payment,
+    // final once saved, in the caller's own name. Its reference is claimed in
+    // the same transaction, so one reference confirms one payment only.
+    match /dgiPaymentConfirmations/{confirmationId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Supervisor', 'Cashier']
+        && request.resource.data.confirmedByUid == request.auth.uid
+        && request.resource.data.reference is string
+        && request.resource.data.reference.size() > 0
+        && request.resource.data.referenceClaimId is string
+        && existsAfter(/databases/$(database)/documents/dgiPaymentReferenceClaims/$(request.resource.data.referenceClaimId))
+        && getAfter(/databases/$(database)/documents/dgiPaymentReferenceClaims/$(request.resource.data.referenceClaimId)).data.confirmationId == confirmationId;
+      allow update, delete: if false;
+    }
+    match /dgiPaymentReferenceClaims/{claimId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Supervisor', 'Cashier']
+        && request.resource.data.confirmationId is string
+        && existsAfter(/databases/$(database)/documents/dgiPaymentConfirmations/$(request.resource.data.confirmationId));
+      allow update, delete: if false;
+    }
+
     // Calculs d'impôts Fonciers — final once saved, like the locatif slips.
     match /foncierCalculations/{calcId} {
       allow read, create: if canUseLeases();

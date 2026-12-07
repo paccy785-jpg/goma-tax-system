@@ -170,3 +170,126 @@ export function subscribeToDgiIbpPetitesDeclarations(
     }
   );
 }
+
+// ── Payments (Accountant tab → "Fill in declaration") ────────────────────────
+
+/**
+ * The payments of the IBP-PE declarations, filed from the Accountant tab's
+ * "Fill in declaration" card: one per declaration, final once saved (create
+ * and read only), filed under a derived id so a second payment of the same
+ * declaration is an update the rules refuse. The amount paid is the
+ * declaration's Montant payé (the sum of its two quotités).
+ */
+export const DGI_IBP_PETITES_PAIEMENTS_COLLECTION = 'dgiIbpPetitesPaiements';
+
+export interface DgiIbpPetitePaiement {
+  id: string;
+  declarationId: string;
+  contribuableId: string;
+  contribuableName: string;
+  contribuableNif: string;
+  contribuableAdresse?: string;
+  /** The year paid, copied from the declaration (absent on old declarations). */
+  annee?: number;
+  modePaiement: string;
+  /** Montant payé — the declaration's Montant payé, copied when paid. */
+  montantPaye: number;
+  numeroRecepisse: string;
+  /** yyyy-mm-dd. */
+  dateRecepisse: string;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+}
+
+export type DgiIbpPetitePaiementInput = Pick<
+  DgiIbpPetitePaiement,
+  | 'declarationId'
+  | 'contribuableId'
+  | 'contribuableName'
+  | 'contribuableNif'
+  | 'contribuableAdresse'
+  | 'annee'
+  | 'modePaiement'
+  | 'montantPaye'
+  | 'numeroRecepisse'
+  | 'dateRecepisse'
+>;
+
+/** The document an IBP-PE payment is filed under: one per declaration. */
+export function dgiIbpPetitePaiementDocId(declarationId: string): string {
+  return `paid_${declarationId}`;
+}
+
+export async function saveDgiIbpPetitePaiement(
+  input: DgiIbpPetitePaiementInput,
+  actor: { uid: string; displayName: string; role: UserRole }
+): Promise<DgiIbpPetitePaiement> {
+  const clean = (v: string) => (v || '').trim().replace(/\s+/g, ' ');
+  if (!input.contribuableId) throw new Error('Choisissez le contribuable.');
+  if (!input.declarationId) throw new Error('Choisissez la déclaration payée.');
+  if (!clean(input.modePaiement)) throw new Error('Choisissez le mode de paiement.');
+  if (!Number.isFinite(input.montantPaye) || input.montantPaye < 0) throw new Error('Le montant de la déclaration est introuvable.');
+  if (!clean(input.numeroRecepisse)) throw new Error('Saisissez le numéro du récépissé.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.dateRecepisse)) throw new Error('Saisissez la date du récépissé.');
+
+  const paid = await getDocs(
+    query(collection(db, DGI_IBP_PETITES_PAIEMENTS_COLLECTION), where('declarationId', '==', input.declarationId))
+  );
+  if (paid.docs.length > 0) throw new Error('Cette déclaration a déjà été réglée par un paiement.');
+
+  const ref = doc(db, DGI_IBP_PETITES_PAIEMENTS_COLLECTION, dgiIbpPetitePaiementDocId(input.declarationId));
+  const record: DgiIbpPetitePaiement = {
+    id: ref.id,
+    declarationId: input.declarationId,
+    contribuableId: input.contribuableId,
+    contribuableName: input.contribuableName || '',
+    contribuableNif: input.contribuableNif || '',
+    contribuableAdresse: input.contribuableAdresse || '',
+    ...(input.annee !== undefined ? { annee: input.annee } : {}),
+    modePaiement: clean(input.modePaiement),
+    montantPaye: cents(input.montantPaye),
+    numeroRecepisse: clean(input.numeroRecepisse),
+    dateRecepisse: input.dateRecepisse,
+    createdAt: new Date().toISOString(),
+    createdByUid: actor.uid,
+    createdByName: actor.displayName,
+  };
+  await setDoc(ref, record);
+
+  await logAuditEvent(
+    actor.uid,
+    actor.displayName,
+    actor.role,
+    'FILL_DGI_IBP_PETITES_PAIEMENT',
+    'RevenueDeclaration',
+    record.id,
+    `Paiement IBP-PE enregistré — ${record.contribuableName} : ${record.modePaiement}, récépissé ${record.numeroRecepisse}, montant ${record.montantPaye}.`,
+    null,
+    { ...record }
+  ).catch(() => {});
+
+  return record;
+}
+
+/** Live list of saved IBP-PE payments, newest first. */
+export function subscribeToDgiIbpPetitesPaiements(
+  onData: (rows: DgiIbpPetitePaiement[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return listenCollection(
+    {
+      key: DGI_IBP_PETITES_PAIEMENTS_COLLECTION,
+      shared: true,
+      sharedQuery: () => collection(db, DGI_IBP_PETITES_PAIEMENTS_COLLECTION),
+      directQuery: () => query(collection(db, DGI_IBP_PETITES_PAIEMENTS_COLLECTION)),
+      order: (s) => docsByFieldDesc(s, 'createdAt'),
+    },
+    (snap) => onData(snap.docs.map((d) => ({ ...(d.data() as DgiIbpPetitePaiement), id: d.id }))),
+    (err) => {
+      console.warn('[DgiIbpPetitesPaiement] Listener error:', err);
+      if (onError) onError(err);
+      onData([]);
+    }
+  );
+}

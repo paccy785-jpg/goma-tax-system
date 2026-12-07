@@ -1129,5 +1129,21 @@ export const EN: Record<string, string> = {
 "Toutes les déclarations de ce contribuable sont déjà réglées.": "All of this taxpayer's declarations are already settled.",
 "Mois": "Month",
 "Scannez pour vérifier": "Scan to verify",
-"QR code indisponible": "QR code unavailable"
+"QR code indisponible": "QR code unavailable",
+// DGI Accountant — one table, fill in then confirm
+"À remplir": "To fill in",
+"Déclarations à remplir par le comptable": "Declarations for the accountant to fill in",
+"Remplies — paiement à confirmer": "Filled — payment to confirm",
+"Confirmés avec leur référence": "Confirmed with their reference",
+"IPR, TVA, IBP et IBP-PE déclarés — remplissez chaque déclaration, puis confirmez son paiement avec sa référence.": "IPR, VAT, IBP and IBP-PE declared — fill in each declaration, then confirm its payment with its reference.",
+"Tous les impôts": "All taxes",
+"Rémunérations": "Remuneration",
+"Valeur ajoutée": "Value added",
+"Bénéfices — grandes et moyennes": "Profits — large and medium",
+"Bénéfices — petites": "Profits — small",
+"Pièce de paiement": "Payment slip",
+"Toutes les déclarations sont remplies et leurs paiements confirmés.": "Every declaration is filled in and its payment confirmed.",
+"Vérifiez votre connexion internet, puis rechargez la page.": "Check your internet connection, then reload the page.",
+"Je confirme que ce paiement a bien été reçu.": "I confirm that this payment was received.",
+"Montant payé de la déclaration choisie (onglet Declarations).": "Amount paid of the chosen declaration (Declarations tab)."
 };
