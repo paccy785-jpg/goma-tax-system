@@ -78,7 +78,7 @@ export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar
 
   return (
     <header className="@container sticky top-0 z-30 h-[78px] bg-surface border-b border-line shadow-2xs transition-premium">
-      <div className="h-full px-4 @min-[64rem]:px-8 max-w-[1600px] mx-auto flex md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
+      <div className="h-full px-4 @min-[64rem]:px-8 max-w-[1600px] mx-auto flex md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-4">
 
         {/* Left: Mobile Toggle & Breadcrumb */}
         <div className="flex-1 basis-0 flex items-center gap-3 min-w-0">
