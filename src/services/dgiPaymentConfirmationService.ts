@@ -3,7 +3,7 @@ import { db } from '../firebase/config';
 import { UserRole } from '../types';
 import { logAuditEvent } from './dbService';
 import { docsByFieldDesc, listenCollection } from './liveQuery';
-import { normalizeReference, referenceClaimId } from '../utils/bankReference';
+import { normalizeReference, resolveReferenceClaim } from '../utils/bankReference';
 import { DGI_DECLARATIONS_COLLECTION } from './dgiDeclarationService';
 import { DGI_TVA_PAIEMENTS_COLLECTION } from './dgiTvaService';
 import { DGI_IBP_PAIEMENTS_COLLECTION } from './dgiIbpService';
@@ -87,8 +87,6 @@ export async function confirmDgiPayment(
   const id = dgiPaymentConfirmationId(input.kind, input.paymentId);
   const normalizedReference = normalizeReference(reference);
   const ref = doc(db, DGI_PAYMENT_CONFIRMATIONS_COLLECTION, id);
-  const claimId = referenceClaimId(normalizedReference);
-  const claimRef = doc(db, DGI_PAYMENT_REFERENCE_CLAIMS_COLLECTION, claimId);
   const paymentRef = doc(db, DGI_PAYMENT_COLLECTIONS[input.kind], input.paymentId);
 
   const record: DgiPaymentConfirmation = {
@@ -101,7 +99,9 @@ export async function confirmDgiPayment(
     montantText: input.montantText || '',
     reference,
     normalizedReference,
-    referenceClaimId: claimId,
+    // Filled in once the transaction has resolved which claim document this
+    // reference takes (see resolveReferenceClaim).
+    referenceClaimId: '',
     confirmedAt: new Date().toISOString(),
     confirmedByUid: actor.uid,
     confirmedByName: actor.displayName,
@@ -113,8 +113,16 @@ export async function confirmDgiPayment(
     // Only a payment the accountant filled in can be confirmed.
     const payment = await tx.get(paymentRef);
     if (!payment.exists()) throw new Error('Remplissez d’abord la déclaration.');
-    const claim = await tx.get(claimRef);
-    if (claim.exists()) throw new Error(`La référence « ${reference} » a déjà été utilisée pour un autre paiement.`);
+    // Which document this reference claims, read inside the transaction so the
+    // claim is exclusive. A claim held by a DIFFERENT reference is a hash
+    // collision, not a duplicate, and is stepped over.
+    const claim = await resolveReferenceClaim(normalizedReference, async (claimDocId) => {
+      const snap = await tx.get(doc(db, DGI_PAYMENT_REFERENCE_CLAIMS_COLLECTION, claimDocId));
+      return { exists: snap.exists(), normalizedReference: snap.data()?.normalizedReference };
+    });
+    if (claim.taken) throw new Error(`La référence « ${reference} » a déjà été utilisée pour un autre paiement.`);
+    record.referenceClaimId = claim.id;
+    const claimRef = doc(db, DGI_PAYMENT_REFERENCE_CLAIMS_COLLECTION, claim.id);
     tx.set(claimRef, {
       reference,
       normalizedReference,

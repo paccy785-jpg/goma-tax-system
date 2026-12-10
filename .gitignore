@@ -15,6 +15,14 @@ _firestore-backup-*/
 .workbuddy-ai/
 reports/
 
+# Database exports taken before a rules change or a clean-up. A .bak holds
+# whole documents of the live register — taxpayers, assessments, payments —
+# so it must never reach the repository, where it would be world-readable to
+# everyone with access to it.
+firestore.bak
+*.bak
+_firestore-export-*/
+
 # Local copy of the previously deployed Firestore rules, kept for a rollback.
 # It is an operational snapshot, not source — the deployed rules live in
 # firestore.rules / firestore.dgi.rules.

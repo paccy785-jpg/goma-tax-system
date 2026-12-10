@@ -13,7 +13,7 @@ import { db } from '../firebase/config';
 import { UserRole } from '../types';
 import { logAuditEvent } from './dbService';
 import { formatMoney } from '../utils/money';
-import { normalizeReference, referenceClaimId } from '../utils/bankReference';
+import { normalizeReference, referenceClaimId, resolveReferenceClaim } from '../utils/bankReference';
 import { roundMoney } from '../utils/frenchNumber';
 import { requireMoney } from '../utils/paymentAmounts';
 
@@ -148,7 +148,6 @@ export async function confirmPayment(
   const id = confirmationId(input.kind, input.calculationId);
   const ref = doc(db, BANK_CONFIRMATIONS_COLLECTION, id);
   const normalizedReference = normalizeReference(reference);
-  const claimRef = doc(db, BANK_REFERENCE_CLAIMS_COLLECTION, referenceClaimId(normalizedReference));
 
   const record: BankConfirmation = {
     id,
@@ -207,11 +206,17 @@ export async function confirmPayment(
       // two contenders on this document, so the second one is refused instead
       // of acknowledging the same transfer twice.
       {
-        const claim = await transaction.get(claimRef);
-        if (claim.exists()) {
+        // A claim held by a DIFFERENT reference is a hash collision, not a
+        // duplicate: the reference steps to its second id instead of being
+        // refused (see resolveReferenceClaim).
+        const claim = await resolveReferenceClaim(normalizedReference, async (claimDocId) => {
+          const snap = await transaction.get(doc(db, BANK_REFERENCE_CLAIMS_COLLECTION, claimDocId));
+          return { exists: snap.exists(), normalizedReference: snap.data()?.normalizedReference };
+        });
+        if (claim.taken) {
           throw new Error(`La référence « ${reference} » a déjà été utilisée pour un autre paiement.`);
         }
-        transaction.set(claimRef, {
+        transaction.set(doc(db, BANK_REFERENCE_CLAIMS_COLLECTION, claim.id), {
           reference,
           normalizedReference,
           kind: input.kind,

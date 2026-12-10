@@ -16,7 +16,7 @@ import { amountInFrenchWords, roundMoney } from '../utils/frenchNumber';
 import { requireMoney } from '../utils/paymentAmounts';
 import { formatMoney } from '../utils/money';
 import { localDateFromIsoTimestamp, todayDateString } from '../utils/date';
-import { normalizeReference, referenceClaimId } from '../utils/bankReference';
+import { normalizeReference, resolveReferenceClaim } from '../utils/bankReference';
 import type { PaymentReceipt } from './bankConfirmationService';
 
 /** The payment modes the bureau comptable may record on a note de perception, in order. */
@@ -545,7 +545,6 @@ export async function confirmerPaiementNote(
   if (!note.comptable) throw new Error("Le comptable n'a pas encore rempli cette note de perception.");
 
   const ref = doc(db, NOTES_PERCEPTION_COLLECTION, note.id);
-  const claimRef = doc(db, BANK_REFERENCE_CLAIMS, referenceClaimId(normalizedReference));
   const confirmation: PaiementConfirmation = {
     reference,
     confirmedAt: new Date().toISOString(),
@@ -568,8 +567,13 @@ export async function confirmerPaiementNote(
       if (amount !== requireMoney(data.taxateur?.montantUSD, 'Montant taxé')) {
         throw new Error('Le paiement enregistré ne correspond pas au montant taxé.');
       }
-      const claim = await tx.get(claimRef);
-      if (claim.exists()) {
+      // A claim held by a DIFFERENT reference is a hash collision, not a
+      // duplicate: the reference steps to its second id (resolveReferenceClaim).
+      const claim = await resolveReferenceClaim(normalizedReference, async (claimDocId) => {
+        const snap = await tx.get(doc(db, BANK_REFERENCE_CLAIMS, claimDocId));
+        return { exists: snap.exists(), normalizedReference: snap.data()?.normalizedReference };
+      });
+      if (claim.taken) {
         throw new Error(`La référence « ${reference} » a déjà été utilisée pour un autre paiement.`);
       }
       const record: PaiementConfirmation = { ...confirmation };
@@ -580,7 +584,7 @@ export async function confirmerPaiementNote(
         record.receiptNumber = `RD-${year}-${String(next).padStart(5, '0')}`;
         tx.set(counterRef, { currentSequence: next, updatedAt: record.confirmedAt }, { merge: true });
       }
-      tx.set(claimRef, {
+      tx.set(doc(db, BANK_REFERENCE_CLAIMS, claim.id), {
         reference,
         normalizedReference,
         kind: 'notePerception',

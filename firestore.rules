@@ -99,6 +99,13 @@ service cloud.firestore {
         && get(/databases/goma-tax-system-dgi/documents/users/$(request.auth.uid)).data.get('status', 'Active') != 'Suspended'
         && get(/databases/goma-tax-system-dgi/documents/users/$(request.auth.uid)).data.get('active', true) != false;
     }
+    // An Admin or Supervisor of the DGI portal, read from the DGI database the
+    // same way isDgiOfficer() reads it. Used for the one list the two portals
+    // share, so a DGI administrator may maintain it from the DGI portal too.
+    function isDgiSupervisorOrAdmin() {
+      return isDgiOfficer()
+        && get(/databases/goma-tax-system-dgi/documents/users/$(request.auth.uid)).data.get('role', '') in ['Admin', 'Supervisor'];
+    }
     // An account of the DGI portal. The two portals keep separate accounts:
     // an identity signed in on one is not an officer of the other. The check
     // reads the DGI database directly, so it cannot be turned into access by
@@ -647,8 +654,17 @@ service cloud.firestore {
     // article budgétaire. Read, added, corrected and deleted by any active
     // account, like the other fiscal records (the app shows the Ajouter,
     // Modifier and Supprimer buttons to administrators and supervisors).
+    // An officer of either portal reads the list — it is reference data every
+    // assessment screen offers. Changing it is a supervisory act: the screen
+    // itself shows Ajouter / Modifier / Supprimer only to an Admin or a
+    // Supervisor, and lives under Settings, which is Admin-only. The rule used
+    // to grant create, update AND delete to every active account, so that
+    // restriction was the interface's alone: any Cashier could erase the whole
+    // nomenclature des impôts — the list both portals assess against — with a
+    // single SDK call, and nothing in the register would say who did it.
     match /nomenclaturesImpots/{nomId} {
-      allow read, create, update, delete: if canUseLeases() || isDgiOfficer();
+      allow read: if canUseLeases() || isDgiOfficer();
+      allow create, update, delete: if isSupervisorOrAdmin() || isDgiSupervisorOrAdmin();
     }
 
     match /propertyLeases/{leaseId} {

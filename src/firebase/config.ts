@@ -157,6 +157,15 @@ export async function testConnection() {
       console.warn('[Firestore] The client is offline. Local persistent cache will serve reads/writes.');
       return;
     }
+    // The probe document has no rule of its own, so a reachable server answers
+    // it with permission-denied. That IS the answer the probe is after: the
+    // project, the database id and the API key are all good, and the rules are
+    // being evaluated. Reporting it as a failure printed an error on every page
+    // load and buried the real startup faults this probe exists to surface.
+    if (isPermissionDeniedError(error)) {
+      console.log('[Firestore] Connection to server validated successfully');
+      return;
+    }
     // Every other failure used to be swallowed: a wrong API key, a database id
     // that does not exist, or rules that refuse the probe document left the
     // office with a silent startup and a blank register, and nothing in the
