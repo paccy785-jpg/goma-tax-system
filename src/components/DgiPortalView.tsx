@@ -21,6 +21,8 @@ import { DgiDashboardView } from './dgi/DgiDashboardView';
 import { DgiAccountantView } from './dgi/DgiAccountantView';
 import { DgiDeclarationsView } from './dgi/DgiDeclarationsView';
 import { DgiTaxpayerProfileView } from './dgi/DgiTaxpayerProfileView';
+import { DgiNotificationsView } from './dgi/DgiNotificationsView';
+import { DgiNotificationsMenu } from './dgi/DgiNotificationsMenu';
 import { ensureAddressRegistrySeeded } from '../services/addressService';
 
 interface DgiPortalViewProps {
@@ -48,6 +50,9 @@ interface DgiPortalViewProps {
  * - bank-agent: Accountant — "Fill in declaration" and the saved declarations
  *               (not the DPRNK Accountant module), with Payment History as
  *               its subtab, as on DPRNK
+ * - notifications: Notifications — right below Accountant, as on DPRNK: the
+ *               DGI declarations saved and payments confirmed (never DPRNK's),
+ *               the same feed as the bell menu in the top bar
  * - announcements: Announcement Board — posts, issue threads, memos and the
  *               board schedule, on the DGI database's own announcements
  * - field-agents: Field Agents — right below the Announcement Board
@@ -60,7 +65,7 @@ interface DgiPortalViewProps {
  *               Avenue) the enrolment card's address dropdowns read
  * - users:      Users — the DGI portal's own accounts
  */
-const DGI_TABS: NavigationItem[] = ['reception', 'dashboard', 'businesses', 'declarations', 'taxpayer-profile', 'bank-agent', 'announcements', 'field-agents', 'payroll', 'expenses', 'settings', 'users'];
+const DGI_TABS: NavigationItem[] = ['reception', 'dashboard', 'businesses', 'declarations', 'taxpayer-profile', 'bank-agent', 'notifications', 'announcements', 'field-agents', 'payroll', 'expenses', 'settings', 'users'];
 
 /**
  * Settings subtabs in the DGI portal: the address hierarchy, and the
@@ -140,6 +145,12 @@ export const DgiPortalView: React.FC<DgiPortalViewProps> = ({ onSwitchPortal, ro
           currentView={effectiveView}
           onOpenMobileSidebar={() => setIsMobileOpen(true)}
           brandName={DGI_BRAND.shortName}
+          onNavigate={(view) => setCurrentView(view)}
+          notificationsMenu={
+            <DgiNotificationsMenu
+              onNavigate={permitted.includes('notifications') ? (view) => setCurrentView(view) : undefined}
+            />
+          }
         />
 
         {/* Offline notification banner */}
@@ -189,6 +200,8 @@ export const DgiPortalView: React.FC<DgiPortalViewProps> = ({ onSwitchPortal, ro
                 }}
               />
             )}
+            {/* Notifications — the DGI declarations and confirmed payments, as on DPRNK. */}
+            {effectiveView === 'notifications' && <DgiNotificationsView />}
             {/* Tax Payer Profile — the taxpayer search field. */}
             {effectiveView === 'taxpayer-profile' && <DgiTaxpayerProfileView />}
             {/* Accountant — "Fill in declaration" and the saved declarations. */}

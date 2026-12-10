@@ -27,6 +27,11 @@ interface TopBarProps {
    * a portal without that tab omits it and the menu only previews the feed.
    */
   onNavigate?: (view: NavigationItem) => void;
+  /**
+   * The bell menu, for a portal with its own feed (the DGI portal passes its
+   * DgiNotificationsMenu). Omitted: the DPRNK bell menu.
+   */
+  notificationsMenu?: React.ReactNode;
 }
 
 const VIEW_LABELS: Record<NavigationItem, string> = {
@@ -58,7 +63,7 @@ const VIEW_LABELS: Record<NavigationItem, string> = {
   users: 'Users',
 };
 
-export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar, brandName = BRAND.shortName, onNavigate }) => {
+export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar, brandName = BRAND.shortName, onNavigate, notificationsMenu }) => {
   const { userRole, baseRole, switchRoleQuick, isOfflineMode, setOfflineSimulated } = useAuth();
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const { lang, setLang } = useLanguage();
@@ -166,7 +171,7 @@ export const TopBar: React.FC<TopBarProps> = ({ currentView, onOpenMobileSidebar
           </button>
 
           {/* Notification Icon Button — opens the live feed */}
-          <NotificationsMenu onNavigate={onNavigate} />
+          {notificationsMenu ?? <NotificationsMenu onNavigate={onNavigate} />}
 
           {/* Role Switcher Dropdown — Administrators only */}
           {canSwitchRole ? (

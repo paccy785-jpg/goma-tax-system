@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Banknote, Coins, FileText, Landmark, Percent, Printer, Store } from 'lucide-react';
+import { Banknote, Coins, FileText, Landmark, Percent, Printer, ShoppingBag, Store } from 'lucide-react';
 import { Button, PageHeader } from '../ui';
 import { TaxpayerSearch } from '../transfer/TaxpayerSearch';
 import { subscribeToBusinesses } from '../../services/dbService';
@@ -47,6 +47,12 @@ import {
   type DgiSoldeIbpPetitesDeclaration,
   type DgiSoldeIbpPetitesPaiement,
 } from '../../services/dgiSoldeIbpPetitesService';
+import {
+  subscribeToDgiIbpMicroDeclarations,
+  subscribeToDgiIbpMicroPaiements,
+  type DgiIbpMicroDeclaration,
+  type DgiIbpMicroPaiement,
+} from '../../services/dgiIbpMicroService';
 import { fcText, figureText, tvaPeriodeLabel } from './DgiTvaIbpPaymentCards';
 import { printOnePage } from '../../utils/printOnePage';
 import { DepartementFinancesSeal } from '../DepartementFinancesSeal';
@@ -78,8 +84,14 @@ const ACOMPTE_DOC_TITLE = 'BORDEREAU DE VERSEMENT D’ACOMPTE PROVISIONNEL';
 /** The full title of the SOLDE IBP-PE bordereau: the compact "SOLDE IBP-PE" button's tooltip. */
 const SOLDE_PE_DOC_TITLE = 'BORDEREAU DE VERSEMENT DU SOLDE DE IBP A CHARGE DES PETITES ENTREPRISES';
 
+/**
+ * The full title of the IBP-MICRO declaration: the compact "IBP-MICRO"
+ * button's tooltip and the document's heading.
+ */
+const MICRO_DOC_TITLE = 'DECLARATION DE L’IMPOT FORFAITAIRE A CHARGE DES MICRO ESES EN MATIERE D’IBP';
+
 /** The documents of this tab, each filled for the taxpayer searched. */
-type DocKind = 'iper' | 'tva' | 'ibp' | 'ibpPe' | 'acompte' | 'soldePe';
+type DocKind = 'iper' | 'tva' | 'ibp' | 'ibpPe' | 'acompte' | 'soldePe' | 'micro';
 
 /** The PDF's title, before the taxpayer's name. */
 const DOC_PRINT_TITLES: Record<DocKind, string> = {
@@ -89,6 +101,7 @@ const DOC_PRINT_TITLES: Record<DocKind, string> = {
   ibpPe: 'IBP-PE',
   acompte: 'ACOMPTE',
   soldePe: 'SOLDE IBP-PE',
+  micro: 'IBP-MICRO',
 };
 
 /** Width the document is laid out at, on screen and in the PDF. */
@@ -114,7 +127,10 @@ const v = (x?: string | number | null) => (x === undefined || x === null || Stri
  *   ACOMPTE — the bordereau de versement d’acompte provisionnel: the header
  *            and title so far, its body to come;
  *   SOLDE IBP-PE — the bordereau de versement du solde de l’IBP (petites
- *            entreprises): the header and title so far, its body to come.
+ *            entreprises);
+ *   IBP-MICRO — the déclaration de l’impôt forfaitaire à charge des micro
+ *            entreprises en matière d’IBP: the header and title so far, its
+ *            body to come.
  * Each opens on the taxpayer's latest declaration of that tax; a "Déclaration"
  * picker chooses another period. Section I (Identification du redevable),
  * Service and Numéro de dépôt come from the taxpayer's enrolment.
@@ -132,11 +148,13 @@ export const DgiTaxpayerProfileView: React.FC = () => {
   const [acomptePaiements, setAcomptePaiements] = useState<DgiAcomptePaiement[]>([]);
   const [soldePeDecls, setSoldePeDecls] = useState<DgiSoldeIbpPetitesDeclaration[]>([]);
   const [soldePePaiements, setSoldePePaiements] = useState<DgiSoldeIbpPetitesPaiement[]>([]);
+  const [microDecls, setMicroDecls] = useState<DgiIbpMicroDeclaration[]>([]);
+  const [microPaiements, setMicroPaiements] = useState<DgiIbpMicroPaiement[]>([]);
   const [selected, setSelected] = useState<Business | null>(null);
   /** The document on screen — each filled for the taxpayer chosen — or none. */
   const [doc, setDoc] = useState<DocKind | null>(null);
   /** The declaration chosen in each document ('' = the most recent). */
-  const [chosen, setChosen] = useState<Record<DocKind, string>>({ iper: '', tva: '', ibp: '', ibpPe: '', acompte: '', soldePe: '' });
+  const [chosen, setChosen] = useState<Record<DocKind, string>>({ iper: '', tva: '', ibp: '', ibpPe: '', acompte: '', soldePe: '', micro: '' });
   const [searchError, setSearchError] = useState('');
   const [printPending, setPrintPending] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -155,6 +173,8 @@ export const DgiTaxpayerProfileView: React.FC = () => {
   useEffect(() => subscribeToDgiAcomptePaiements(setAcomptePaiements), []);
   useEffect(() => subscribeToDgiSoldeIbpPetitesDeclarations(setSoldePeDecls), []);
   useEffect(() => subscribeToDgiSoldeIbpPetitesPaiements(setSoldePePaiements), []);
+  useEffect(() => subscribeToDgiIbpMicroDeclarations(setMicroDecls), []);
+  useEffect(() => subscribeToDgiIbpMicroPaiements(setMicroPaiements), []);
 
   // The taxpayer's own records, newest first (every list arrives newest first).
   const mine = <T extends { contribuableId: string }>(rows: T[]) =>
@@ -165,6 +185,7 @@ export const DgiTaxpayerProfileView: React.FC = () => {
   const mesIbp = useMemo(() => mine(ibpDecls), [ibpDecls, selected]);
   const mesIbpPe = useMemo(() => mine(ibpPeDecls), [ibpPeDecls, selected]);
   const mesSoldePe = useMemo(() => mine(soldePeDecls), [soldePeDecls, selected]);
+  const mesMicro = useMemo(() => mine(microDecls), [microDecls, selected]);
   const mesAcompte = useMemo(
     () => (selected ? acompteDecls.filter((r) => r.contribuableId === selected.id) : []),
     [acompteDecls, selected],
@@ -179,10 +200,13 @@ export const DgiTaxpayerProfileView: React.FC = () => {
   const ibpPe = pick(mesIbpPe, 'ibpPe');
   const soldePe = pick(mesSoldePe, 'soldePe');
   const acompte = pick(mesAcompte, 'acompte');
+  const micro = pick(mesMicro, 'micro');
   /** The accountant's payment of the bordereau shown (Accountant tab → "Fill in declaration"). */
   const soldePePaiement = soldePe ? soldePePaiements.find((p) => p.declarationId === soldePe.id) || null : null;
   /** The accountant's payment of the ACOMPTE bordereau shown — its récépissé. */
   const acomptePaiement = acompte ? acomptePaiements.find((p) => p.declarationId === acompte.id) || null : null;
+  /** The accountant's payment of the IBP-MICRO declaration shown — its quittance. */
+  const microPaiement = micro ? microPaiements.find((p) => p.declarationId === micro.id) || null : null;
   // The payment of that declaration (the Accountant tab) — of that declaration
   // only, so a document never carries another period's payment.
   const tvaPaiement = tva ? tvaPaiements.find((p) => p.declarationId === tva.id) || null : null;
@@ -202,7 +226,9 @@ export const DgiTaxpayerProfileView: React.FC = () => {
               ? mesSoldePe.map((d) => ({ id: d.id, label: `Solde dû ${fcText(d.soldeDu)}` }))
               : doc === 'acompte'
                 ? mesAcompte.map((d) => ({ id: d.id, label: `Déclaration du ${frDay(d.createdAt?.slice(0, 10))}` }))
-                : [];
+                : doc === 'micro'
+                  ? mesMicro.map((d) => ({ id: d.id, label: `Déclaration du ${frDay(d.createdAt?.slice(0, 10))}` }))
+                  : [];
   const shownId =
     doc === 'iper'
       ? calcul?.id
@@ -214,11 +240,13 @@ export const DgiTaxpayerProfileView: React.FC = () => {
             ? ibpPe?.id
             : doc === 'acompte'
               ? acompte?.id
-              : soldePe?.id;
+              : doc === 'micro'
+                ? micro?.id
+                : soldePe?.id;
 
   const choose = (b: Business | null) => {
     setSelected(b);
-    setChosen({ iper: '', tva: '', ibp: '', ibpPe: '', acompte: '', soldePe: '' });
+    setChosen({ iper: '', tva: '', ibp: '', ibpPe: '', acompte: '', soldePe: '', micro: '' });
     setSearchError('');
     // Every document belongs to a taxpayer: close it when none is chosen.
     if (!b) setDoc(null);
@@ -276,8 +304,11 @@ export const DgiTaxpayerProfileView: React.FC = () => {
       {/* The look of a Panel, without its overflow clipping: the search's list
           of taxpayers opens below the field and must show in full, over the
           page, instead of being cut off at the card's bottom edge. */}
-      <section className="relative z-20 bg-surface border border-line rounded-[18px] shadow-[0_10px_30px_oklch(20%_0.03_260/0.07)] p-6">
-        <div className="flex flex-col lg:flex-row lg:items-start gap-3">
+      <section className="@container relative z-20 bg-surface border border-line rounded-[18px] shadow-[0_10px_30px_oklch(20%_0.03_260/0.07)] p-6">
+        {/* One line — the search, then the buttons — where the card is wide
+            enough for all of them beside a usable search field; otherwise the
+            search across the card and the buttons on the line below. */}
+        <div className="flex flex-col @min-[1250px]:flex-row @min-[1250px]:items-start gap-3">
           <div className="flex-1 min-w-0">
             <TaxpayerSearch
               id="dgi-profile-search"
@@ -293,7 +324,7 @@ export const DgiTaxpayerProfileView: React.FC = () => {
           {/* Level with the search field: below its label. Compact buttons —
               the short tax code in each, its full title on hover and for screen
               readers — so more declarations fit in the row. */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0 lg:pt-[25px]">
+          <div className="flex flex-wrap items-center gap-2 @min-[1250px]:shrink-0 @min-[1250px]:pt-[25px]">
             <Button variant="ghost" size="sm" icon={<Printer className="w-4 h-4" />} onClick={print}>
               Imprimer le PDF
             </Button>
@@ -302,6 +333,7 @@ export const DgiTaxpayerProfileView: React.FC = () => {
             {docButton('ibpPe', 'IBP-PE', IBP_PE_DOC_TITLE, <Store className="w-4 h-4" />, 'ghost')}
             {docButton('acompte', 'ACOMPTE', ACOMPTE_DOC_TITLE, <Banknote className="w-4 h-4" />, 'ghost')}
             {docButton('soldePe', 'SOLDE IBP-PE', SOLDE_PE_DOC_TITLE, <Coins className="w-4 h-4" />, 'ghost')}
+            {docButton('micro', 'IBP-MICRO', MICRO_DOC_TITLE, <ShoppingBag className="w-4 h-4" />, 'ghost')}
             {docButton('iper', 'IPR', DOC_TITLE, <FileText className="w-4 h-4" />, 'navy')}
           </div>
         </div>
@@ -346,6 +378,7 @@ export const DgiTaxpayerProfileView: React.FC = () => {
             {doc === 'soldePe' && (
               <SoldePeSheet ref={sheetRef} taxpayer={selected} declaration={soldePe} paiement={soldePePaiement} />
             )}
+            {doc === 'micro' && <MicroSheet ref={sheetRef} taxpayer={selected} declaration={micro} paiement={microPaiement} />}
           </div>
         </div>
       )}
@@ -782,7 +815,7 @@ const ModesPaiement: React.FC<{ modes: readonly string[]; used?: string }> = ({ 
 
 /**
  * The DGI office's address, at the bottom of every DGI document printed from
- * this tab (IPR, TVA, IBP, IBP-PE, SOLDE IBP-PE). DGI only: the DPRNK
+ * this tab (IPR, TVA, IBP, IBP-PE, ACOMPTE, SOLDE IBP-PE, IBP-MICRO). DGI only: the DPRNK
  * documents keep their own footer.
  */
 const DgiAddressFooter: React.FC = () => (
@@ -1392,6 +1425,104 @@ const SoldePeSheet = React.forwardRef<
   </DocFrame>
 ));
 SoldePeSheet.displayName = 'SoldePeSheet';
+
+/**
+ * "DECLARATION DE L’IMPOT FORFAITAIRE A CHARGE DES MICRO ESES EN MATIERE
+ * D’IBP" for one taxpayer — the same header as the other declarations of this
+ * tab (masthead and seal, Service, Numéro de dépôt, the title, the address
+ * footer), then the four sections of its card (Declarations → IBP-MICRO →
+ * Nouvelle déclaration), filled from the declaration shown: I. IDENTIFICATION
+ * DU REDEVABLE, II. CHIFFRE D’AFFAIRES ANNUEL, III. IMPÔT FORFAITAIRE ANNUEL A
+ * PAYER and IV. MODE DE PAIEMENT (Mode de paiement, Montant payé) — amounts in
+ * FC, to the cent, as typed on the card; then "Fait à …, le …/…/…" and Sceau
+ * de l’Entreprise, Nom et qualité du signataire, Signature; then IV. RÉSERVÉ
+ * À L'ADMINISTRATION (N° and Date de la Quittance — the accountant's — and
+ * Cachet de l'Administration).
+ */
+const MicroSheet = React.forwardRef<
+  HTMLDivElement,
+  { taxpayer: Business; declaration: DgiIbpMicroDeclaration | null; paiement: DgiIbpMicroPaiement | null }
+>(({ taxpayer, declaration: d, paiement: p }, ref) => {
+  const label = th.replace('align-bottom', 'align-middle');
+  const cell = td.replace('align-top', 'align-middle');
+  /** One line: its label, then its value beside it — as on the other bordereaux. */
+  const line = (name: string, value: React.ReactNode, strong = false) => (
+    <tr>
+      <th scope="row" className={label}>
+        {name}
+      </th>
+      <td className={`${cell} tabular-nums${strong ? ' font-bold' : ''}`}>{value}</td>
+    </tr>
+  );
+  const twoColumns = (
+    <colgroup>
+      <col style={{ width: '30%' }} />
+      <col style={{ width: '70%' }} />
+    </colgroup>
+  );
+  return (
+    <DocFrame ref={ref} taxpayer={taxpayer} heading={MICRO_DOC_TITLE}>
+      {/* I. IDENTIFICATION DU REDEVABLE — the taxpayer's enrolment, as on the other declarations. */}
+      <IdentTable taxpayer={taxpayer} title="I. Identification du redevable" />
+
+      {/* II. CHIFFRE D’AFFAIRES ANNUEL — as typed on the card. */}
+      <SectionTitle>II. Chiffre d’affaires annuel</SectionTitle>
+      {!d ? (
+        <NoDeclaration text="Aucune déclaration IBP-MICRO enregistrée pour ce contribuable." />
+      ) : (
+        <table className="w-full border-collapse table-fixed">
+          {twoColumns}
+          <tbody>{line('Chiffre d’affaires annuel', fcText(d.chiffreAffairesAnnuel))}</tbody>
+        </table>
+      )}
+
+      {/* III. IMPÔT FORFAITAIRE ANNUEL A PAYER — as typed on the card. */}
+      <SectionTitle>III. Impôt forfaitaire annuel à payer</SectionTitle>
+      <table className="w-full border-collapse table-fixed">
+        {twoColumns}
+        <tbody>{line('Impôt forfaitaire annuel à payer', d ? fcText(d.impotForfaitaireAnnuel) : '—', true)}</tbody>
+      </table>
+
+      {/* IV. MODE DE PAIEMENT — the method chosen on the card and its Montant payé. */}
+      <SectionTitle>IV. Mode de paiement</SectionTitle>
+      <table className="w-full border-collapse table-fixed">
+        {twoColumns}
+        <tbody>
+          {line('Mode de paiement', v(d?.modePaiement))}
+          {line('Montant payé', d ? fcText(d.montantPaye) : '—', true)}
+        </tbody>
+      </table>
+
+      {/* Place and date, centred, right below the last table — to fill in by
+          hand, dotted exactly as on the paper declaration. */}
+      <div className="mt-6 flex flex-col items-center">
+        <div className="text-xs font-semibold text-ink whitespace-nowrap">
+          Fait à………………..………..………., le …………/………….../……..…
+        </div>
+      </div>
+      {/* The company's seal on the left, the signatory centred, the signature on
+          the right — then room to stamp and sign before the footer. */}
+      <div className="mt-8 grid grid-cols-3 items-baseline gap-x-6">
+        <div className="text-xs font-semibold text-ink whitespace-nowrap justify-self-start">Sceau de l’Entreprise</div>
+        <div className="text-xs font-semibold text-ink whitespace-nowrap justify-self-center">Nom et qualité du signataire</div>
+        <div className="text-xs font-semibold text-ink whitespace-nowrap justify-self-end">Signature</div>
+      </div>
+
+      {/* IV. RÉSERVÉ À L'ADMINISTRATION — right at the bottom, as on the other
+          declarations: the accountant's quittance (N° and date, Accountant tab →
+          "Fill in declaration"), and room for the Cachet de l'Administration. */}
+      <ReserveTable
+        title="IV. Réservé à l’administration"
+        numeroLabel="N° de la Quittance"
+        dateLabel="Date de la Quittance"
+        numero={p?.numeroQuittance}
+        date={p?.dateQuittance}
+        paid={!!p}
+      />
+    </DocFrame>
+  );
+});
+MicroSheet.displayName = 'MicroSheet';
 
 /**
  * "BORDEREAU DE VERSEMENT D'ACOMPTE PROVISIONNEL" for one taxpayer — the same
