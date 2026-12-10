@@ -18,6 +18,34 @@ test('bank confirmation reads all documents before writing and issues a receipt'
   assert.equal([...h.records.keys()].filter((k) => k.startsWith('bankReferenceClaims/')).length, 1);
   await assert.rejects(h.api.confirmPayment(input, actor, new Set()), /déjà/);
 });
+/**
+ * The claim on a reference is keyed by a 32-bit hash of it, so two DIFFERENT
+ * transfers can land on the same claim id. That is a collision, not a
+ * duplicate: refusing the second one turned a good transfer away at the
+ * counter. These two references really do collide (ref_0jyhhaa).
+ */
+test('two different transfers that hash alike are not mistaken for one', async () => {
+  const h = await bank();
+  for (const id of ['calc2', 'calc3']) {
+    h.records.set(`declarationAdmin/foncier_${id}`, {});
+    h.records.set(`foncierCalculations/${id}`, { totalImpotDuUSD: 100 });
+  }
+  await h.api.confirmPayment({ ...input, reference: 'TRF-2026-549599' }, actor, new Set());
+  // The colliding one is a different transfer and must be accepted.
+  await h.api.confirmPayment({ ...input, calculationId: 'calc2', reference: 'TRF-2026-712382' }, actor, new Set());
+  assert.equal([...h.records.keys()].filter((k) => k.startsWith('bankReferenceClaims/')).length, 2);
+  assert.equal(h.records.get('bankConfirmations/foncier_calc2').reference, 'TRF-2026-712382');
+  // The SAME transfer a second time is still refused — on either claim id.
+  await assert.rejects(
+    h.api.confirmPayment({ ...input, calculationId: 'calc3', reference: 'TRF-2026-712382' }, actor, new Set()),
+    /déjà/
+  );
+  await assert.rejects(
+    h.api.confirmPayment({ ...input, calculationId: 'calc3', reference: 'TRF-2026-549599' }, actor, new Set()),
+    /déjà/
+  );
+  assert.equal(h.records.has('bankConfirmations/foncier_calc3'), false);
+});
 test('bank cannot confirm a stale amount or missing declaration', async () => {
   const h = await bank();
   await assert.rejects(h.api.confirmPayment({ ...input, amountUSD: 90 }, actor, new Set()), /montant/);

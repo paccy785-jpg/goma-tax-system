@@ -242,6 +242,8 @@ const PATTERNS: [RegExp, (...m: string[]) => string][] = [
   [/^Déclaration d’impôt foncier — (.+)$/, (_, x) => `Property tax declaration — ${t(x)}`],
   [/^Déclaration d’impôt locatif — (.+)$/, (_, x) => `Rental tax declaration — ${t(x)}`],
   [/^Paiement confirmé — (.+)$/, (_, x) => `Payment confirmed — ${t(x)}`],
+  // DGI notifications: the declaration (or slip) and its taxpayer's name, kept as written.
+  [/^((?:Déclaration (?:IPR|TVA|IBP|IBP-PE|IBP-MICRO))|(?:Bordereau (?:ACOMPTE|SOLDE IBP-PE))) — (.+)$/, (_, a, x) => `${t(a)} — ${x}`],
   [/^(.+) • Réf\. (.+)$/, (_, a, b) => `${t(a)} • Ref. ${b}`],
   [/^Transfert de propriété — (.+) → (.+)$/, (_, a, b) => `Property transfer — ${a} → ${b}`],
 

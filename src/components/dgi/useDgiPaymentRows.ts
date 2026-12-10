@@ -151,8 +151,19 @@ export interface DgiPaymentRow {
   acompte?: DgiAcompteDeclaration;
   soldeIbpPetites?: DgiSoldeIbpPetitesDeclaration;
   ibpMicro?: DgiIbpMicroDeclaration;
-  /** The payment the accountant filled in, once filled. */
-  payment?: { id: string; declarationId?: string; piece: string; pieceDate?: string; mode?: string };
+  /**
+   * The payment the accountant filled in, once filled — with when it was
+   * recorded and by whom (for Historique des paiements).
+   */
+  payment?: {
+    id: string;
+    declarationId?: string;
+    piece: string;
+    pieceDate?: string;
+    mode?: string;
+    recordedAt?: string;
+    recordedBy?: string;
+  };
   /**
    * What was paid, for totals: the IPR per currency (CDF and USD are never
    * added together); the TVA, IBP, IBP-PE, ACOMPTE, SOLDE IBP-PE and IBP-MICRO as the figure
@@ -228,6 +239,8 @@ export function buildDgiPaymentRows(input: DgiPaymentData): DgiPaymentRow[] {
         piece: p.numeroQuittance ? `Quittance n° ${p.numeroQuittance}` : '—',
         pieceDate: p.dateQuittance,
         mode: p.modePaiement,
+        recordedAt: p.createdAt,
+        recordedBy: p.createdByName,
       },
       ...stateOf('ipr', p.id),
     });
@@ -250,7 +263,7 @@ export function buildDgiPaymentRows(input: DgiPaymentData): DgiPaymentRow[] {
   }
 
   // TVA, IBP, IBP-PE — one payment per declaration (declarationId).
-  const pushSimple = <D extends { id: string; contribuableId: string; contribuableName: string; contribuableNif?: string; contribuableAdresse?: string; createdAt: string }, P extends { id: string; declarationId: string; contribuableId: string; contribuableName: string; contribuableNif?: string; contribuableAdresse?: string; modePaiement: string; montantPaye: number; createdAt: string }>(
+  const pushSimple = <D extends { id: string; contribuableId: string; contribuableName: string; contribuableNif?: string; contribuableAdresse?: string; createdAt: string }, P extends { id: string; declarationId: string; contribuableId: string; contribuableName: string; contribuableNif?: string; contribuableAdresse?: string; modePaiement: string; montantPaye: number; createdAt: string; createdByName?: string }>(
     kind: DgiPaymentKind,
     decls: D[],
     paiements: P[],
@@ -277,7 +290,9 @@ export function buildDgiPaymentRows(input: DgiPaymentData): DgiPaymentRow[] {
         declaredAt: d.createdAt,
         amountLines: amount === null || amount === undefined ? ['—'] : [fcText(amount)],
         dueMontants: declared === null || declared === undefined || !Number.isFinite(declared) ? [] : [{ montant: declared, devise: 'CDF' }],
-        ...(p ? { payment: { id: p.id, declarationId: d.id, mode: p.modePaiement, ...pieceOf(p) } } : {}),
+        ...(p
+          ? { payment: { id: p.id, declarationId: d.id, mode: p.modePaiement, recordedAt: p.createdAt, recordedBy: p.createdByName, ...pieceOf(p) } }
+          : {}),
         ...stateOf(kind, p?.id),
       };
       attach(row, d);
@@ -298,7 +313,7 @@ export function buildDgiPaymentRows(input: DgiPaymentData): DgiPaymentRow[] {
         declaredAt: p.createdAt,
         amountLines: [fcText(p.montantPaye)],
         dueMontants: Number.isFinite(p.montantPaye) ? [{ montant: p.montantPaye, devise: 'CDF' }] : [],
-        payment: { id: p.id, declarationId: p.declarationId, mode: p.modePaiement, ...pieceOf(p) },
+        payment: { id: p.id, declarationId: p.declarationId, mode: p.modePaiement, recordedAt: p.createdAt, recordedBy: p.createdByName, ...pieceOf(p) },
         ...stateOf(kind, p.id),
       });
     }

@@ -638,9 +638,18 @@ service cloud.firestore {
     // The same roles as the IPR payments: Admin, Supervisor, Cashier.
     match /dgiTvaPaiements/{payId} {
       allow read: if canUseLeases();
+      // paysOnce + the declaration must exist: the comment above has always
+      // said "one per declaration (derived id)", but nothing here checked it.
+      // The derived id was the client's doing alone, so an officer writing
+      // through the SDK could file a second payment for the same declaration
+      // under any other id — and have it counted twice in the collected
+      // totals, on the Dashboard and in Historique des paiements. The three
+      // newer taxes (ACOMPTE, SOLDE IBP-PE, IBP-MICRO) already check it.
       allow create: if canUseLeases()
         && callerRole() in ['Admin', 'Supervisor', 'Cashier']
-        && request.resource.data.createdByUid == request.auth.uid;
+        && request.resource.data.createdByUid == request.auth.uid
+        && paysOnce(payId)
+        && exists(/databases/$(database)/documents/dgiTvaDeclarations/$(request.resource.data.declarationId));
       allow update, delete: if false;
     }
     // IBP declarations of large and medium enterprises (Declarations tab) —
@@ -655,9 +664,13 @@ service cloud.firestore {
     // IBP payments (Accountant tab) — one per declaration (derived id), final.
     match /dgiIbpPaiements/{payId} {
       allow read: if canUseLeases();
+      // One payment per declaration, and only for a declaration that exists —
+      // as for the TVA above and the three newer taxes below.
       allow create: if canUseLeases()
         && callerRole() in ['Admin', 'Supervisor', 'Cashier']
-        && request.resource.data.createdByUid == request.auth.uid;
+        && request.resource.data.createdByUid == request.auth.uid
+        && paysOnce(payId)
+        && exists(/databases/$(database)/documents/dgiIbpDeclarations/$(request.resource.data.declarationId));
       allow update, delete: if false;
     }
     // Bordereaux de versement d'acompte provisionnel (ACOMPTE tab →
@@ -746,9 +759,13 @@ service cloud.firestore {
     }
     match /dgiIbpPetitesDeclarations/{declId} {
       allow read: if canUseLeases();
+      // Names its taxpayer, like the other declarations: the document id is
+      // derived from contribuableId, so a declaration without one belongs to
+      // nobody and cannot be found again from the taxpayer's file.
       allow create: if canUseLeases()
         && callerRole() in ['Admin', 'Cashier']
-        && request.resource.data.createdByUid == request.auth.uid;
+        && request.resource.data.createdByUid == request.auth.uid
+        && namesTaxpayer();
       allow update, delete: if false;
     }
 
@@ -757,9 +774,12 @@ service cloud.firestore {
     // filed in the caller's own name by the roles that may file a payment.
     match /dgiIbpPetitesPaiements/{payId} {
       allow read: if canUseLeases();
+      // One payment per declaration, and only for a declaration that exists.
       allow create: if canUseLeases()
         && callerRole() in ['Admin', 'Supervisor', 'Cashier']
-        && request.resource.data.createdByUid == request.auth.uid;
+        && request.resource.data.createdByUid == request.auth.uid
+        && paysOnce(payId)
+        && exists(/databases/$(database)/documents/dgiIbpPetitesDeclarations/$(request.resource.data.declarationId));
       allow update, delete: if false;
     }
 
@@ -860,11 +880,15 @@ service cloud.firestore {
     }
 
     // Nomenclatures des Impôts — the reference list of taxes, one document per
-    // article budgétaire. Read, added, corrected and deleted by any active
-    // account, like the other fiscal records (the app shows the Ajouter,
-    // Modifier and Supprimer buttons to administrators and supervisors).
+    // article budgétaire. The list both portals assess against lives in the
+    // DPRNK database (src/services/nomenclatureService.ts always reaches for
+    // it there), so nothing writes this collection today; the rule is kept so
+    // that, if anything ever does, it cannot be erased by an account the
+    // screen would never show a Supprimer button to. Reading stays open to
+    // every active officer; changing it is a supervisory act, as on DPRNK.
     match /nomenclaturesImpots/{nomId} {
-      allow read, create, update, delete: if canUseLeases();
+      allow read: if canUseLeases();
+      allow create, update, delete: if isSupervisorOrAdmin();
     }
 
     match /propertyLeases/{leaseId} {
