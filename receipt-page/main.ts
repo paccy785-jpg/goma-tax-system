@@ -308,7 +308,17 @@ function offlineSheet(r: OfflineReceipt): HTMLElement {
       'div',
       'rp-head',
       h('div', 'rp-head__title', 'Reçu de paiement'),
-      h('div', 'rp-head__number', r.dgi ? `Quittance N° ${r.receiptNumber}` : `N° ${r.receiptNumber}`),
+      // A DGI receipt names its slip: the IPR's carry the bare quittance number,
+      // the other taxes' carry the slip with it ("Récépissé N° …").
+      h(
+        'div',
+        'rp-head__number',
+        r.dgi
+          ? /N°/.test(r.receiptNumber)
+            ? r.receiptNumber
+            : `Quittance N° ${r.receiptNumber}`
+          : `N° ${r.receiptNumber}`
+      ),
       r.date ? h('div', 'rp-head__date', r.date) : null,
       h('div', 'rp-chip rp-chip--offline', 'Vérifié hors connexion')
     ),

@@ -510,7 +510,7 @@ service cloud.firestore {
     // An officer creates the page the first time the receipt is shown, in
     // the same transaction as its index entry, and only for a receipt whose
     // record exists (a bank confirmation, a settled note de perception, a
-    // counter payment, a DGI payment). Afterwards the only change allowed is
+    // counter payment, a DGI payment of any tax). Afterwards the only change allowed is
     // marking it voided. Nothing is ever deleted.
     function publicReceiptRecordExists(key) {
       return (key.matches('^(foncier|locatif)_.+$')
@@ -520,7 +520,20 @@ service cloud.firestore {
         || (key.matches('^payment_.+$')
                 && exists(/databases/$(database)/documents/payments/$(key.replace('^payment_', ''))))
         || (key.matches('^dgiPayment_.+$')
-                && exists(/databases/$(database)/documents/dgiDeclarations/$(key.replace('^dgiPayment_', ''))));
+                && exists(/databases/$(database)/documents/dgiDeclarations/$(key.replace('^dgiPayment_', ''))))
+        // The receipts of the other DGI taxes' payments (dgiTaxReceipts.ts).
+        || (key.matches('^dgiTvaPayment_.+$')
+                && exists(/databases/$(database)/documents/dgiTvaPaiements/$(key.replace('^dgiTvaPayment_', ''))))
+        || (key.matches('^dgiIbpPayment_.+$')
+                && exists(/databases/$(database)/documents/dgiIbpPaiements/$(key.replace('^dgiIbpPayment_', ''))))
+        || (key.matches('^dgiIbpPetitesPayment_.+$')
+                && exists(/databases/$(database)/documents/dgiIbpPetitesPaiements/$(key.replace('^dgiIbpPetitesPayment_', ''))))
+        || (key.matches('^dgiAcomptePayment_.+$')
+                && exists(/databases/$(database)/documents/dgiAcomptePaiements/$(key.replace('^dgiAcomptePayment_', ''))))
+        || (key.matches('^dgiSoldeIbpPetitesPayment_.+$')
+                && exists(/databases/$(database)/documents/dgiSoldeIbpPetitesPaiements/$(key.replace('^dgiSoldeIbpPetitesPayment_', ''))))
+        || (key.matches('^dgiIbpMicroPayment_.+$')
+                && exists(/databases/$(database)/documents/dgiIbpMicroPaiements/$(key.replace('^dgiIbpMicroPayment_', ''))));
     }
     match /publicReceipts/{token} {
       allow get: if token.size() >= 20;

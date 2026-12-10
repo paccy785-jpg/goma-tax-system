@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, BadgeCheck, Clock, FilePen, Loader2, Lock, PenLine, Printer, Receipt, Save, Search, X } from 'lucide-react';
-import { DgiReceiptModal } from './DgiReceiptModal';
+import { DgiReceiptModal, type DgiReceiptModel } from './DgiReceiptModal';
+import { receiptOfRow } from './dgiTaxReceipts';
 import { Button, EmptyState, MetricStrip, PageHeader, Panel, TableSkeleton } from '../ui';
 import { TaxpayerSearch } from '../transfer/TaxpayerSearch';
 import { useToast } from '../../contexts/ToastContext';
@@ -153,6 +154,9 @@ const DgiAccountantDeclarations: React.FC<{ actor: Actor }> = ({ actor }) => {
   // ── Cards ──────────────────────────────────────────────────────────────────
   const [fillRow, setFillRow] = useState<DgiPaymentRow | null>(null);
   const [confirmRow, setConfirmRow] = useState<DgiPaymentRow | null>(null);
+  /** The receipt open on screen — of any tax's recorded payment, with its QR code. */
+  const [receipt, setReceipt] = useState<DgiReceiptModel | null>(null);
+  const receiptData = { calculs, iprPaiements, tvaPaiements, ibpPaiements, pmePaiements, acomptePaiements, soldePaiements, microPaiements };
   /** References already used, to warn before the database refuses. */
   const usedReferences = useMemo(() => new Set(confirmations.map((c) => c.normalizedReference)), [confirmations]);
 
@@ -380,6 +384,20 @@ const DgiAccountantDeclarations: React.FC<{ actor: Actor }> = ({ actor }) => {
                                 </>
                               )}
                             </div>
+                            {/* The payment's receipt — on screen, this computer or the T6, with its QR code. */}
+                            {(() => {
+                              const rc = receiptOfRow(r, receiptData);
+                              return rc ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setReceipt(rc)}
+                                  className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:text-accent-dark cursor-pointer"
+                                >
+                                  <Receipt className="w-3 h-3" />
+                                  Reçu
+                                </button>
+                              ) : null;
+                            })()}
                           </>
                         ) : (
                           <span className="text-xs text-faint">—</span>
@@ -432,6 +450,9 @@ const DgiAccountantDeclarations: React.FC<{ actor: Actor }> = ({ actor }) => {
       </Panel>
 
       {!canConfirm && <p className="text-[12px] text-faint">Votre rôle consulte les paiements en lecture seule.</p>}
+
+      {/* Receipt of a recorded payment — of any tax, with the QR code of its public page. */}
+      <DgiReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />
 
       {/* "Fill in declaration": the card of the row's tax, opened on its declaration. */}
       {fillRow && canConfirm && fillRow.kind === 'ipr' && (

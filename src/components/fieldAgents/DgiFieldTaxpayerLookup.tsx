@@ -18,12 +18,12 @@ import {
 } from 'lucide-react';
 import type { Business } from '../../types';
 import type { MontantDevise } from '../../services/dgiCalculImpotService';
-import type { DgiDeclaration } from '../../services/dgiDeclarationService';
 import type { DgiPaymentKind } from '../../services/dgiPaymentConfirmationService';
 import { KINDS, KIND_INFO, useDgiPaymentRows, type DgiPaymentRow } from '../dgi/useDgiPaymentRows';
 import { formatMontant } from '../dgi/DgiCalculImpotView';
 import { fcText } from '../dgi/DgiTvaIbpPaymentCards';
-import { DgiReceiptModal } from '../dgi/DgiReceiptModal';
+import { DgiReceiptModal, type DgiReceiptModel } from '../dgi/DgiReceiptModal';
+import { receiptOfRow } from '../dgi/dgiTaxReceipts';
 import { Badge, Button, EmptyState, MetricStrip, Panel } from '../ui';
 import { printHtmlNatively } from '../../utils/nativePrint';
 
@@ -181,7 +181,8 @@ const TD = 'px-4 py-3.5 text-xs text-ink align-middle';
 
 export const DgiFieldTaxpayerLookup: React.FC = () => {
   // ── Data: the DGI declarations and payments, as on the Accountant tab ──
-  const { taxpayers, taxpayersLoading, rows, iprPaiements, calculs, loading, loadError } = useDgiPaymentRows();
+  const paymentData = useDgiPaymentRows();
+  const { taxpayers, taxpayersLoading, rows, loading, loadError } = paymentData;
 
   // ── Search ──────────────────────────────────────────────────────────────
   const [query, setQuery] = useState('');
@@ -298,10 +299,9 @@ export const DgiFieldTaxpayerLookup: React.FC = () => {
 
   // ── Viewers ─────────────────────────────────────────────────────────────
   const [openDoc, setOpenDoc] = useState<DgiPaymentRow | null>(null);
-  const [openReceipt, setOpenReceipt] = useState<DgiDeclaration | null>(null);
-  /** An IPR payment has a printed receipt (as on the Accountant tab); the other taxes open their document. */
-  const iprReceiptOf = (r: DgiPaymentRow) =>
-    r.kind === 'ipr' && r.payment ? iprPaiements.find((p) => p.id === r.payment?.id) || null : null;
+  const [openReceipt, setOpenReceipt] = useState<DgiReceiptModel | null>(null);
+  /** Every recorded payment has its receipt (as on the Accountant tab), with the QR code of its public page. */
+  const receiptFor = (r: DgiPaymentRow) => receiptOfRow(r, paymentData);
 
   const location = selected
     ? [selected.quartier, selected.commune, selected.ville].map((s) => (s || '').trim()).filter(Boolean).join(', ')
@@ -765,7 +765,7 @@ export const DgiFieldTaxpayerLookup: React.FC = () => {
                 {/* On a phone: one card per payment (the table needs a wide screen). */}
                 <ul className="sm:hidden divide-y divide-line">
                   {payments.map((p) => {
-                    const receipt = iprReceiptOf(p);
+                    const receipt = receiptFor(p);
                     return (
                       <li key={p.key} className="px-4 py-4">
                         <div className="flex items-start justify-between gap-3">
@@ -813,7 +813,7 @@ export const DgiFieldTaxpayerLookup: React.FC = () => {
                     </thead>
                     <tbody>
                       {payments.map((p) => {
-                        const receipt = iprReceiptOf(p);
+                        const receipt = receiptFor(p);
                         return (
                           <tr key={p.key} className="border-b border-line last:border-0 hover:bg-surface2/40 transition-premium">
                             <td className={`${TD} tabular-nums whitespace-nowrap`}>{fmtDate(p.confirmation?.confirmedAt)}</td>
@@ -858,7 +858,7 @@ export const DgiFieldTaxpayerLookup: React.FC = () => {
       )}
 
       {openDoc && selected && <DgiDeclarationDocumentModal row={openDoc} taxpayer={selected} onClose={() => setOpenDoc(null)} />}
-      <DgiReceiptModal payment={openReceipt} calculs={calculs} onClose={() => setOpenReceipt(null)} />
+      <DgiReceiptModal receipt={openReceipt} onClose={() => setOpenReceipt(null)} />
     </div>
   );
 };
