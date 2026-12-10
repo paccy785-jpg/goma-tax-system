@@ -264,7 +264,9 @@ const LookupScreen: React.FC = () => {
 
 export const DgiFieldLookupApp: React.FC = () => {
   const { currentUser, userProfile, userRole, initializing, portalAccess } = useAuth();
-  const [rolePermissions, setRolePermissions] = useState<RolePermissionsMap>(DEFAULT_ROLE_PERMISSIONS);
+  // null until the DGI portal's saved role permissions arrive: the lookup
+  // stays closed until then, never opened on the defaults in the meantime.
+  const [rolePermissions, setRolePermissions] = useState<RolePermissionsMap | null>(null);
 
   // The same role permissions as the web app (Settings → role permissions).
   useEffect(() => {
@@ -331,6 +333,15 @@ export const DgiFieldLookupApp: React.FC = () => {
       >
         This account has been suspended. Contact an administrator.
       </Notice>
+    );
+  }
+
+  if (!rolePermissions) {
+    return (
+      <div className={SCREEN}>
+        <BrandMark pulse />
+        <div className="text-xs text-muted mt-4">Checking access to this portal…</div>
+      </div>
     );
   }
 

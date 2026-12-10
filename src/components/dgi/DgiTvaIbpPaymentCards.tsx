@@ -999,6 +999,10 @@ export const FillAcomptePaiementCard: React.FC<{
   // The bordereau records its Mode de paiement (Espèces); the card starts from it.
   // The bordereau records its Mode de paiement; the card starts from it.
   const [modePaiement, setModePaiement] = useState<string>(initialDeclaration?.modePaiement || '');
+  // Another declaration chosen: its own Mode de paiement, never the previous one's.
+  useEffect(() => {
+    if (chosen) setModePaiement(chosen.modePaiement || '');
+  }, [chosen?.id]);
   const [numeroRecepisse, setNumeroRecepisse] = useState('');
   const [dateRecepisse, setDateRecepisse] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -1195,6 +1199,10 @@ export const FillIbpMicroPaiementCard: React.FC<{
   const montant = chosen && Number.isFinite(chosen.montantPaye) ? chosen.montantPaye : null;
   // The declaration records its Mode de paiement; the card starts from it.
   const [modePaiement, setModePaiement] = useState<string>(initialDeclaration?.modePaiement || '');
+  // Another declaration chosen: its own Mode de paiement, never the previous one's.
+  useEffect(() => {
+    if (chosen) setModePaiement(chosen.modePaiement || '');
+  }, [chosen?.id]);
   const [numeroQuittance, setNumeroQuittance] = useState('');
   const [dateQuittance, setDateQuittance] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});

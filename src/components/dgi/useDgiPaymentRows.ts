@@ -136,10 +136,11 @@ export interface DgiPaymentRow {
   /** The amount to pay, as text — one line per currency for the IPR; in FC for the other taxes. */
   amountLines: string[];
   /**
-   * The same amount as figures, one per currency (the IPR in CDF and/or USD;
-   * every other tax in CDF, shown as FC) — for totals kept tax by tax and
-   * currency by currency (Field Agents → Taxpayer lookup). Empty when the
-   * declaration carries no amount.
+   * The amount DECLARED as figures, one per currency (the IPR in CDF and/or
+   * USD; every other tax in CDF, shown as FC) — the declaration's own amount
+   * even once a payment is recorded (what was paid is paidMontants /
+   * paidFigure). For totals kept tax by tax and currency by currency (Field
+   * Agents → Taxpayer lookup). Empty when the declaration carries no amount.
    */
   dueMontants: MontantDevise[];
   /** The declaration itself, to open its "Fill in declaration" card. */
@@ -216,6 +217,9 @@ export function buildDgiPaymentRows(input: DgiPaymentData): DgiPaymentRow[] {
       objet: iprObjet(c),
       declaredAt: c?.createdAt || p.createdAt,
       amountLines: montantsPayesOf(p, calculs).map(formatMontant),
+      // An IPR payment may stand for its taxpayer's latest calcul (no calculId),
+      // so two payments can point at one calcul: each counts what it paid,
+      // never that calcul's amount twice.
       dueMontants: montantsPayesOf(p, calculs),
       ipr: c,
       payment: {
@@ -260,6 +264,7 @@ export function buildDgiPaymentRows(input: DgiPaymentData): DgiPaymentRow[] {
     for (const d of decls) {
       const p = paidBy.get(d.id);
       const amount = p ? p.montantPaye : amountOf(d);
+      const declared = amountOf(d);
       const row: DgiPaymentRow = {
         key: `${kind}_${d.id}`,
         kind,
@@ -271,7 +276,7 @@ export function buildDgiPaymentRows(input: DgiPaymentData): DgiPaymentRow[] {
         objet: objet(d, p),
         declaredAt: d.createdAt,
         amountLines: amount === null || amount === undefined ? ['—'] : [fcText(amount)],
-        dueMontants: amount === null || amount === undefined || !Number.isFinite(amount) ? [] : [{ montant: amount, devise: 'CDF' }],
+        dueMontants: declared === null || declared === undefined || !Number.isFinite(declared) ? [] : [{ montant: declared, devise: 'CDF' }],
         ...(p ? { payment: { id: p.id, declarationId: d.id, mode: p.modePaiement, ...pieceOf(p) } } : {}),
         ...stateOf(kind, p?.id),
       };

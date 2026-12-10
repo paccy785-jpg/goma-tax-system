@@ -2083,4 +2083,6 @@ export const FR: Record<string, string> = {
 "Every payment confirmed for this taxpayer, newest first": "Chaque paiement confirmé pour ce contribuable, du plus récent au plus ancien",
 "No declaration has been filed for this taxpayer yet.": "Aucune déclaration n’a encore été déposée pour ce contribuable.",
 "No payment from this taxpayer has been confirmed.": "Aucun paiement de ce contribuable n’a été confirmé.",
+"Some records could not be loaded — this file may be incomplete. Check the internet connection, then reload.": "Certains enregistrements n’ont pas pu être chargés — ce dossier peut être incomplet. Vérifiez la connexion internet, puis rechargez.",
+"Loading this taxpayer's declarations and payments…": "Chargement des déclarations et des paiements de ce contribuable…",
 };

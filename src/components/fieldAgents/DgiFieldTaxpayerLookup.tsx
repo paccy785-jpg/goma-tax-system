@@ -77,10 +77,16 @@ const declarationOf = (r: DgiPaymentRow) =>
 /** A row's reference: its declaration's id, else its payment's. */
 const refOf = (r: DgiPaymentRow) => shortRef(declarationOf(r)?.id || r.payment?.id || r.key);
 
+/** What a declaration declared (its own amount, even once paid). */
+const declaredOf = (r: DgiPaymentRow): MontantDevise[] => r.dueMontants;
+/** What was paid on it: the IPR per currency, the other taxes in FC. */
+const paidOf = (r: DgiPaymentRow): MontantDevise[] =>
+  r.paidMontants ?? (typeof r.paidFigure === 'number' && Number.isFinite(r.paidFigure) ? [{ montant: r.paidFigure, devise: 'CDF' }] : []);
+
 /** Adds amounts currency by currency — only ever within one tax. CDF first, then USD. */
-const sumByDevise = (rows: DgiPaymentRow[]): MontantDevise[] => {
+const sumByDevise = (rows: DgiPaymentRow[], of: (r: DgiPaymentRow) => MontantDevise[] = declaredOf): MontantDevise[] => {
   const by = new Map<string, number>();
-  for (const r of rows) for (const m of r.dueMontants) if (Number.isFinite(m.montant)) by.set(m.devise, (by.get(m.devise) || 0) + m.montant);
+  for (const r of rows) for (const m of of(r)) if (Number.isFinite(m.montant)) by.set(m.devise, (by.get(m.devise) || 0) + m.montant);
   return (['CDF', 'USD'] as const).filter((d) => by.has(d)).map((d) => ({ devise: d, montant: Math.round((by.get(d) || 0) * 100) / 100 }));
 };
 
@@ -175,7 +181,7 @@ const TD = 'px-4 py-3.5 text-xs text-ink align-middle';
 
 export const DgiFieldTaxpayerLookup: React.FC = () => {
   // ── Data: the DGI declarations and payments, as on the Accountant tab ──
-  const { taxpayers, taxpayersLoading, rows, iprPaiements, calculs } = useDgiPaymentRows();
+  const { taxpayers, taxpayersLoading, rows, iprPaiements, calculs, loading, loadError } = useDgiPaymentRows();
 
   // ── Search ──────────────────────────────────────────────────────────────
   const [query, setQuery] = useState('');
@@ -282,7 +288,7 @@ export const DgiFieldTaxpayerLookup: React.FC = () => {
           kind: k,
           count: mine.length,
           declared: sumByDevise(mine),
-          paid: sumByDevise(mine.filter((d) => d.state === 'paid')),
+          paid: sumByDevise(mine.filter((d) => d.state === 'paid'), paidOf),
           toConfirm: sumByDevise(mine.filter((d) => d.state === 'toConfirm')),
           awaiting: sumByDevise(mine.filter((d) => d.state === 'toFill')),
         };
@@ -459,6 +465,29 @@ export const DgiFieldTaxpayerLookup: React.FC = () => {
               </Button>
             </div>
           </Panel>
+
+          {/* Not all of the DGI records could be read: say so, rather than show an
+              incomplete file as a taxpayer with nothing declared or paid. */}
+          {loadError && (
+            <div
+              role="alert"
+              className="flex items-start gap-3 px-5 py-4 rounded-[14px] border border-danger/30 bg-danger/10 text-sm text-danger"
+            >
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+              <div>
+                <div className="font-semibold">{loadError}</div>
+                <div className="text-xs mt-0.5">
+                  Some records could not be loaded — this file may be incomplete. Check the internet connection, then reload.
+                </div>
+              </div>
+            </div>
+          )}
+          {loading && !loadError && (
+            <div className="flex items-center gap-2 px-5 py-3 rounded-[14px] border border-line bg-surface2/60 text-xs text-muted">
+              <Clock3 className="w-3.5 h-3.5" />
+              Loading this taxpayer's declarations and payments…
+            </div>
+          )}
 
           {/* ── Figures: counts (amounts stay tax by tax, below) ── */}
           <MetricStrip
@@ -640,7 +669,7 @@ export const DgiFieldTaxpayerLookup: React.FC = () => {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-3">
                             <KindBadge kind={d.kind} />
-                            <Amounts lines={d.amountLines} className="font-semibold text-ink text-sm text-right" />
+                            <Amounts lines={declaredOf(d).map(montantText)} className="font-semibold text-ink text-sm text-right" />
                           </div>
                           <div className="mt-1 text-xs text-muted">
                             <span className="font-mono">{refOf(d)}</span> · {d.objet}
@@ -695,7 +724,7 @@ export const DgiFieldTaxpayerLookup: React.FC = () => {
                           <td className={`${TD} text-muted`}>{d.objet}</td>
                           <td className={`${TD} tabular-nums whitespace-nowrap`}>{fmtDate(d.declaredAt)}</td>
                           <td className={`${TD} text-right font-semibold`}>
-                            <Amounts lines={d.amountLines} />
+                            <Amounts lines={declaredOf(d).map(montantText)} />
                           </td>
                           <td className={TD}>
                             <span className="inline-flex flex-col gap-0.5">
@@ -744,7 +773,7 @@ export const DgiFieldTaxpayerLookup: React.FC = () => {
                             <KindBadge kind={p.kind} />
                             <span className="block mt-1 text-xs text-muted">{p.objet}</span>
                           </span>
-                          <Amounts lines={p.amountLines} className="font-semibold text-ink text-sm text-right" />
+                          <Amounts lines={paidOf(p).map(montantText)} className="font-semibold text-ink text-sm text-right" />
                         </div>
                         <div className="mt-1 text-xs text-muted tabular-nums">
                           {fmtDate(p.confirmation?.confirmedAt)} · <span className="font-mono">{p.payment?.piece || '—'}</span>
@@ -803,7 +832,7 @@ export const DgiFieldTaxpayerLookup: React.FC = () => {
                             <td className={`${TD} font-mono text-[12px]`}>{p.confirmation?.reference || '—'}</td>
                             <td className={TD}>{p.payment?.mode || '—'}</td>
                             <td className={`${TD} text-right font-semibold`}>
-                              <Amounts lines={p.amountLines} />
+                              <Amounts lines={paidOf(p).map(montantText)} />
                             </td>
                             <td className={`${TD} text-right`}>
                               {receipt ? (
@@ -935,7 +964,7 @@ const DgiDeclarationDocumentModal: React.FC<{
               <div className="rounded-[12px] bg-surface2/60 border border-line px-5 py-4">
                 <div className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-muted">Amount due</div>
                 <div className="font-display text-2xl font-bold mt-1">
-                  <Amounts lines={row.amountLines} />
+                  <Amounts lines={declaredOf(row).map(montantText)} />
                 </div>
               </div>
               <div
@@ -956,6 +985,12 @@ const DgiDeclarationDocumentModal: React.FC<{
                   >
                     {row.state === 'paid' ? 'Paid' : row.state === 'toConfirm' ? 'Filled in — payment to confirm' : 'Awaiting payment'}
                   </div>
+                  {row.payment && paidOf(row).length > 0 && (
+                    <div>
+                      <span>Amount paid</span>{' '}
+                      <span className="font-semibold tabular-nums">{paidOf(row).map(montantText).join(' · ')}</span>
+                    </div>
+                  )}
                   {row.payment && row.payment.piece !== '—' && (
                     <div>
                       <span className="font-mono font-semibold">{row.payment.piece}</span>

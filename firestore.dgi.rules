@@ -471,6 +471,24 @@ service cloud.firestore {
     function canUseLeases() {
       return userDocMissing() || userDocNoStatus() || userDocActive();
     }
+    // An amount as the declaration cards save it: a number, never negative.
+    function isAmount(v) {
+      return v is number && v >= 0;
+    }
+    // A new declaration names its taxpayer.
+    function namesTaxpayer() {
+      return request.resource.data.contribuableId is string
+        && request.resource.data.contribuableId.size() > 0;
+    }
+    // A new payment of the ACOMPTE, SOLDE IBP-PE or IBP-MICRO declarations:
+    // filed under paid_<declarationId>, so a declaration is paid once (a
+    // second payment would be an update, refused), with its amount. Each
+    // rule also checks that the declaration it pays exists.
+    function paysOnce(payId) {
+      return request.resource.data.declarationId is string
+        && payId == 'paid_' + request.resource.data.declarationId
+        && isAmount(request.resource.data.montantPaye);
+    }
     // Calculs d'impôts — saved from the Calcul d'impôts card on the
     // Declarations page. A saved calculation is final: it can be read and
     // created, never changed or deleted.
@@ -636,7 +654,12 @@ service cloud.firestore {
       allow read: if canUseLeases();
       allow create: if canUseLeases()
         && callerRole() in ['Admin', 'Cashier']
-        && request.resource.data.createdByUid == request.auth.uid;
+        && request.resource.data.createdByUid == request.auth.uid
+        && namesTaxpayer()
+        && isAmount(request.resource.data.impotPrecedent)
+        && isAmount(request.resource.data.acompteDu)
+        && request.resource.data.modePaiement in ['Chèque certifié', 'Virement', 'Autres']
+        && isAmount(request.resource.data.montantPaye);
       allow update, delete: if false;
     }
     // Payments of the ACOMPTE bordereaux (Accountant tab → "Fill in
@@ -646,7 +669,9 @@ service cloud.firestore {
       allow read: if canUseLeases();
       allow create: if canUseLeases()
         && callerRole() in ['Admin', 'Supervisor', 'Cashier']
-        && request.resource.data.createdByUid == request.auth.uid;
+        && request.resource.data.createdByUid == request.auth.uid
+        && paysOnce(payId)
+        && exists(/databases/$(database)/documents/dgiAcompteDeclarations/$(request.resource.data.declarationId));
       allow update, delete: if false;
     }
     // Bordereaux de versement du solde de l'IBP à charge des petites
@@ -657,7 +682,13 @@ service cloud.firestore {
       allow read: if canUseLeases();
       allow create: if canUseLeases()
         && callerRole() in ['Admin', 'Cashier']
-        && request.resource.data.createdByUid == request.auth.uid;
+        && request.resource.data.createdByUid == request.auth.uid
+        && namesTaxpayer()
+        && isAmount(request.resource.data.impotDeclare)
+        && isAmount(request.resource.data.acomptePaye)
+        && isAmount(request.resource.data.soldeDu)
+        && request.resource.data.modePaiement in ['Espèces']
+        && isAmount(request.resource.data.montantPaye);
       allow update, delete: if false;
     }
     // Payments of the SOLDE IBP-PE bordereaux (Accountant tab → "Fill in
@@ -667,7 +698,9 @@ service cloud.firestore {
       allow read: if canUseLeases();
       allow create: if canUseLeases()
         && callerRole() in ['Admin', 'Supervisor', 'Cashier']
-        && request.resource.data.createdByUid == request.auth.uid;
+        && request.resource.data.createdByUid == request.auth.uid
+        && paysOnce(payId)
+        && exists(/databases/$(database)/documents/dgiSoldeIbpPetitesDeclarations/$(request.resource.data.declarationId));
       allow update, delete: if false;
     }
     // Déclarations de l'impôt forfaitaire à charge des micro-entreprises en
@@ -678,7 +711,12 @@ service cloud.firestore {
       allow read: if canUseLeases();
       allow create: if canUseLeases()
         && callerRole() in ['Admin', 'Cashier']
-        && request.resource.data.createdByUid == request.auth.uid;
+        && request.resource.data.createdByUid == request.auth.uid
+        && namesTaxpayer()
+        && isAmount(request.resource.data.chiffreAffairesAnnuel)
+        && isAmount(request.resource.data.impotForfaitaireAnnuel)
+        && request.resource.data.modePaiement in ['Espèces', 'Chèque certifié', 'Virement']
+        && isAmount(request.resource.data.montantPaye);
       allow update, delete: if false;
     }
     // Payments of the IBP-MICRO declarations (Accountant tab → "Fill in
@@ -688,7 +726,9 @@ service cloud.firestore {
       allow read: if canUseLeases();
       allow create: if canUseLeases()
         && callerRole() in ['Admin', 'Supervisor', 'Cashier']
-        && request.resource.data.createdByUid == request.auth.uid;
+        && request.resource.data.createdByUid == request.auth.uid
+        && paysOnce(payId)
+        && exists(/databases/$(database)/documents/dgiIbpMicroDeclarations/$(request.resource.data.declarationId));
       allow update, delete: if false;
     }
     match /dgiIbpPetitesDeclarations/{declId} {
