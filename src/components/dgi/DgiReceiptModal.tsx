@@ -59,29 +59,67 @@ const RECEIPT_NOTE =
  * The receipt's public page — the same lines as the receipt on screen and on
  * paper — opened by scanning its QR code. Kept in the DGI database.
  */
-export function dgiReceiptContent(d: DgiDeclaration, calculs: DgiCalculImpot[]): PublicReceiptContent {
-  const montants = montantsPayesOf(d, calculs);
+/**
+ * Everything a DGI payment receipt shows — the same on screen, on paper, on the
+ * T6 and on its public page. The IPR receipt (iprReceiptModel) and the
+ * receipts of the other taxes (dgiTaxReceipts.ts) each build one; the layout,
+ * the printing and the QR code are shared.
+ */
+export interface DgiReceiptModel {
+  /** The receipt's key for its public page (publicReceiptIndex), for good. */
+  key: string;
+  /** The receipt's number as its public page records it. */
+  receiptNumber: string;
+  /** The number line under the title, e.g. "Quittance N° 12749". */
+  numberLine: string;
+  /** The date under the number line. */
+  dateLine: string;
+  /** The receipt's lines, label and value ("Impôt", "Contribuable"…). */
+  rows: { label: string; value: string; mono?: boolean }[];
+  /** Montant payé, one per currency (never added together). */
+  montants: MontantDevise[];
+  /** How an amount is written; the IPR receipt's own formatting when absent. */
+  amountText?: (m: MontantDevise) => string;
+}
+
+/** An amount as the receipt writes it. */
+const amountOf = (m: DgiReceiptModel, x: MontantDevise) => (m.amountText ? m.amountText(x) : formatMontant(x));
+
+/** The IPR payment receipt — unchanged since it was the only DGI receipt. */
+export function iprReceiptModel(d: DgiDeclaration, calculs: DgiCalculImpot[]): DgiReceiptModel {
   return {
+    key: `dgiPayment_${d.id}`,
     receiptNumber: d.numeroQuittance || d.id,
     numberLine: `Quittance N° ${d.numeroQuittance || '—'}`,
-    title: 'Reçu de paiement',
     dateLine: frDay(d.dateQuittance),
-    office: 'Direction Provinciale des Impôts/DPI-NK',
-    statusLine: '',
     rows: [
       { label: 'Contribuable', value: d.contribuableName || '—' },
       { label: 'Adresse', value: d.contribuableAdresse || '—' },
       { label: 'Impôt', value: IMPOT },
       { label: 'Déclaration', value: declarationLabel(d, calculs) },
       { label: 'Mode de paiement', value: d.modePaiement || '—' },
-      { label: 'Date', value: frDay(d.date) },
+      { label: 'Date', value: frDay(d.date), mono: true },
       { label: 'Qualité', value: d.qualite || '—' },
-      { label: 'Date de la quittance', value: frDay(d.dateQuittance) },
-      { label: 'Enregistré le', value: frDateTime(d.createdAt) },
+      { label: 'Date de la quittance', value: frDay(d.dateQuittance), mono: true },
+      { label: 'Enregistré le', value: frDateTime(d.createdAt), mono: true },
       { label: 'Enregistré par', value: d.createdByName || '—' },
     ],
-    amounts: montants.length
-      ? montants.map((m) => ({ amount: formatMontant(m), words: enLettres(m) }))
+    montants: montantsPayesOf(d, calculs),
+  };
+}
+
+/** What the receipt's public page shows — the same lines as the receipt. */
+export function receiptModelContent(m: DgiReceiptModel): PublicReceiptContent {
+  return {
+    receiptNumber: m.receiptNumber,
+    numberLine: m.numberLine,
+    title: 'Reçu de paiement',
+    dateLine: m.dateLine,
+    office: 'Direction Provinciale des Impôts/DPI-NK',
+    statusLine: '',
+    rows: m.rows.map(({ label, value }) => ({ label, value })),
+    amounts: m.montants.length
+      ? m.montants.map((x) => ({ amount: amountOf(m, x), words: enLettres(x) }))
       : [{ amount: '—', words: '' }],
     note: RECEIPT_NOTE,
     voided: false,
@@ -93,8 +131,7 @@ export function dgiReceiptContent(d: DgiDeclaration, calculs: DgiCalculImpot[]):
  * line, laid out by the T6 for its paper width (as the DPRNK receipts). With
  * `qrUrl`, the QR code of the receipt's public page closes the receipt.
  */
-export function dgiReceiptLines(d: DgiDeclaration, calculs: DgiCalculImpot[], qrUrl?: string): ReceiptLine[] {
-  const montants = montantsPayesOf(d, calculs);
+export function receiptModelLines(m: DgiReceiptModel, qrUrl?: string): ReceiptLine[] {
   return [
     { k: 'text', text: 'RÉPUBLIQUE DÉMOCRATIQUE DU CONGO', align: 'center', bold: true },
     { k: 'text', text: 'Département des Finances', align: 'center', bold: true },
@@ -103,26 +140,17 @@ export function dgiReceiptLines(d: DgiDeclaration, calculs: DgiCalculImpot[], qr
     { k: 'text', text: 'Direction Provinciale des Impôts/DPI-NK', align: 'center' },
     { k: 'rule' },
     { k: 'text', text: 'REÇU DE PAIEMENT', align: 'center', bold: true, size: 2 },
-    { k: 'text', text: `Quittance N° ${d.numeroQuittance || '—'}`, align: 'center', bold: true },
-    { k: 'text', text: frDay(d.dateQuittance), align: 'center' },
+    { k: 'text', text: m.numberLine, align: 'center', bold: true },
+    { k: 'text', text: m.dateLine, align: 'center' },
     { k: 'rule' },
-    { k: 'pair', label: 'Contribuable', value: d.contribuableName || '—', bold: true },
-    { k: 'pair', label: 'Adresse', value: d.contribuableAdresse || '—' },
-    { k: 'pair', label: 'Impôt', value: IMPOT },
-    { k: 'pair', label: 'Déclaration', value: declarationLabel(d, calculs) },
-    { k: 'pair', label: 'Mode de paiement', value: d.modePaiement || '—' },
-    { k: 'pair', label: 'Date', value: frDay(d.date) },
-    { k: 'pair', label: 'Qualité', value: d.qualite || '—' },
-    { k: 'pair', label: 'Date de la quittance', value: frDay(d.dateQuittance) },
-    { k: 'pair', label: 'Enregistré le', value: frDateTime(d.createdAt) },
-    { k: 'pair', label: 'Enregistré par', value: d.createdByName || '—' },
+    ...m.rows.map<ReceiptLine>((r) => ({ k: 'pair', label: r.label, value: r.value, ...(r.label === 'Contribuable' ? { bold: true } : {}) })),
     { k: 'rule' },
     { k: 'text', text: 'MONTANT PAYÉ', align: 'center', bold: true },
-    ...montants.flatMap<ReceiptLine>((m) => [
-      { k: 'text', text: formatMontant(m), align: 'center', bold: true, size: 2 },
-      { k: 'text', text: `En toutes lettres : ${enLettres(m)}`, align: 'center' },
+    ...m.montants.flatMap<ReceiptLine>((x) => [
+      { k: 'text', text: amountOf(m, x), align: 'center', bold: true, size: 2 },
+      { k: 'text', text: `En toutes lettres : ${enLettres(x)}`, align: 'center' },
     ]),
-    ...(montants.length === 0 ? [{ k: 'text', text: '—', align: 'center' } as ReceiptLine] : []),
+    ...(m.montants.length === 0 ? [{ k: 'text', text: '—', align: 'center' } as ReceiptLine] : []),
     { k: 'rule' },
     { k: 'text', text: RECEIPT_NOTE },
     ...(qrUrl
@@ -133,6 +161,16 @@ export function dgiReceiptLines(d: DgiDeclaration, calculs: DgiCalculImpot[], qr
         ] as ReceiptLine[])
       : []),
   ];
+}
+
+/** The IPR receipt's public page content (kept for callers of the former API). */
+export function dgiReceiptContent(d: DgiDeclaration, calculs: DgiCalculImpot[]): PublicReceiptContent {
+  return receiptModelContent(iprReceiptModel(d, calculs));
+}
+
+/** The IPR receipt as the T6 prints it (kept for callers of the former API). */
+export function dgiReceiptLines(d: DgiDeclaration, calculs: DgiCalculImpot[], qrUrl?: string): ReceiptLine[] {
+  return receiptModelLines(iprReceiptModel(d, calculs), qrUrl);
 }
 
 /**
@@ -164,34 +202,42 @@ const JOB_STATUS: Record<PrintJob['status'], string> = {
 };
 
 /**
- * The receipt of a payment recorded on the DGI Accountant tab: on screen, on
- * this computer's printer, or on a T6 running the "DGI T6 Print Station" app
- * (the DGI portal's own print stations). Read-only: a recorded payment cannot
- * be changed.
+ * The receipt of a payment recorded on the DGI Accountant tab — of any tax:
+ * an IPR payment (`payment`) or the receipt of another tax's payment
+ * (`receipt`, see dgiTaxReceipts.ts). On screen, on this computer's printer,
+ * or on a T6 running the "DGI T6 Print Station" app (the DGI portal's own
+ * print stations), always with the QR code of its public page. Read-only: a
+ * recorded payment cannot be changed.
  */
 export const DgiReceiptModal: React.FC<{
-  payment: DgiDeclaration | null;
-  calculs: DgiCalculImpot[];
+  payment?: DgiDeclaration | null;
+  calculs?: DgiCalculImpot[];
+  /** The receipt of a TVA, IBP, IBP-PE, ACOMPTE, SOLDE IBP-PE or IBP-MICRO payment. */
+  receipt?: DgiReceiptModel | null;
   onClose: () => void;
-}> = ({ payment, calculs, onClose }) => {
+}> = ({ payment, calculs = [], receipt, onClose }) => {
   const sheetRef = useRef<HTMLDivElement>(null);
   const { userProfile } = useAuth();
 
+  const model: DgiReceiptModel | null = receipt ?? (payment ? iprReceiptModel(payment, calculs) : null);
+  const open = !!model;
+  const modelKey = model?.key || '';
+
   // The QR code: the link to this receipt's public page.
-  const qr = useReceiptQr(payment ? `dgiPayment_${payment.id}` : null, payment ? dgiReceiptContent(payment, calculs) : null);
+  const qr = useReceiptQr(model ? model.key : null, model ? receiptModelContent(model) : null);
 
   const [stations, setStations] = useState<PrintStation[]>([]);
   const [stationId, setStationId] = useState<string>(readStationPref);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!payment) return;
+    if (!open) return;
     const unsub = subscribeToPrintStations(setStations);
     const tick = window.setInterval(() => setNow(Date.now()), 15_000);
     return () => {
       unsub();
       window.clearInterval(tick);
     };
-  }, [payment]);
+  }, [open]);
   const station = useMemo(() => {
     const picked = stations.find((s) => s.id === stationId);
     if (picked) return picked;
@@ -211,19 +257,19 @@ export const DgiReceiptModal: React.FC<{
     setJobId(null);
     setJob(null);
     setSendError('');
-  }, [payment?.id]);
+  }, [modelKey]);
 
   useEffect(() => {
-    if (!payment) return;
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [payment, onClose]);
+  }, [open, onClose]);
 
-  if (!payment) return null;
-  const d = payment;
-  const number = d.numeroQuittance || '—';
-  const montants = montantsPayesOf(d, calculs);
+  if (!model) return null;
+  // The number as shown in the header and printed under the QR code.
+  const number = model.numberLine.replace(/^.*?N°\s*/, '') || '—';
+  const montants = model.montants;
 
   const printOnT6 = async () => {
     if (!station || !userProfile || sending) return;
@@ -237,7 +283,7 @@ export const DgiReceiptModal: React.FC<{
       const id = await sendPrintJob({
         station,
         title: `Reçu DGI ${number}`,
-        lines: dgiReceiptLines(d, calculs, qrUrl),
+        lines: receiptModelLines(model, qrUrl),
         source: { kind: 'dgiPaymentReceipt', ref: number },
         actor: { uid: userProfile.uid, displayName: userProfile.displayName },
       });
@@ -313,23 +359,16 @@ export const DgiReceiptModal: React.FC<{
               </div>
               <div className="text-right shrink-0">
                 <div className="text-[16px] font-black uppercase tracking-[0.06em]">Reçu de paiement</div>
-                <div className="text-[13px] font-mono font-bold mt-1">Quittance N° {number}</div>
-                <div className="text-[12px] text-slate-600 mt-1">{frDay(d.dateQuittance)}</div>
+                <div className="text-[13px] font-mono font-bold mt-1">{model.numberLine}</div>
+                <div className="text-[12px] text-slate-600 mt-1">{model.dateLine}</div>
               </div>
             </div>
 
             <table className="w-full mt-5 border-collapse">
               <tbody>
-                {row('Contribuable', d.contribuableName || '—')}
-                {row('Adresse', d.contribuableAdresse || '—')}
-                {row('Impôt', IMPOT)}
-                {row('Déclaration', declarationLabel(d, calculs))}
-                {row('Mode de paiement', d.modePaiement || '—')}
-                {row('Date', frDay(d.date), true)}
-                {row('Qualité', d.qualite || '—')}
-                {row('Date de la quittance', frDay(d.dateQuittance), true)}
-                {row('Enregistré le', frDateTime(d.createdAt), true)}
-                {row('Enregistré par', d.createdByName || '—')}
+                {model.rows.map((x) => (
+                  <React.Fragment key={x.label}>{row(x.label, x.value, x.mono)}</React.Fragment>
+                ))}
               </tbody>
             </table>
 
@@ -344,7 +383,7 @@ export const DgiReceiptModal: React.FC<{
                   <div key={m.devise}>
                     <div className="flex items-baseline justify-between gap-4">
                       <span className="text-[12px] font-bold uppercase tracking-[0.08em]">Montant payé</span>
-                      <span className="text-[23px] font-black tabular-nums">{formatMontant(m)}</span>
+                      <span className="text-[23px] font-black tabular-nums">{amountOf(model, m)}</span>
                     </div>
                     <div className="mt-1 text-[12px] text-slate-700">
                       <span className="font-semibold">En toutes lettres :</span> <span className="italic">{enLettres(m)}</span>

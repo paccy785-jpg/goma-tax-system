@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A magnifying glass over a document: looking up a taxpayer's file. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- document -->
+    <path android:fillColor="#33FFFFFF" android:pathData="M37,32h24l10,10v34a2,2 0 0 1 -2,2h-32a2,2 0 0 1 -2,-2v-42a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M42,48h18v3h-18z M42,55h12v3h-12z" />
+    <!-- magnifying glass -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5" android:fillColor="#00000000"
+        android:pathData="M62,64m-10,0a10,10 0 1,0 20,0a10,10 0 1,0 -20,0" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="6" android:strokeLineCap="round"
+        android:pathData="M69.5,71.5L77,79" />
+</vector>

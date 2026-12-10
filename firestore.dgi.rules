@@ -471,6 +471,24 @@ service cloud.firestore {
     function canUseLeases() {
       return userDocMissing() || userDocNoStatus() || userDocActive();
     }
+    // An amount as the declaration cards save it: a number, never negative.
+    function isAmount(v) {
+      return v is number && v >= 0;
+    }
+    // A new declaration names its taxpayer.
+    function namesTaxpayer() {
+      return request.resource.data.contribuableId is string
+        && request.resource.data.contribuableId.size() > 0;
+    }
+    // A new payment of the ACOMPTE, SOLDE IBP-PE or IBP-MICRO declarations:
+    // filed under paid_<declarationId>, so a declaration is paid once (a
+    // second payment would be an update, refused), with its amount. Each
+    // rule also checks that the declaration it pays exists.
+    function paysOnce(payId) {
+      return request.resource.data.declarationId is string
+        && payId == 'paid_' + request.resource.data.declarationId
+        && isAmount(request.resource.data.montantPaye);
+    }
     // Calculs d'impôts — saved from the Calcul d'impôts card on the
     // Declarations page. A saved calculation is final: it can be read and
     // created, never changed or deleted.
@@ -492,7 +510,7 @@ service cloud.firestore {
     // An officer creates the page the first time the receipt is shown, in
     // the same transaction as its index entry, and only for a receipt whose
     // record exists (a bank confirmation, a settled note de perception, a
-    // counter payment, a DGI payment). Afterwards the only change allowed is
+    // counter payment, a DGI payment of any tax). Afterwards the only change allowed is
     // marking it voided. Nothing is ever deleted.
     function publicReceiptRecordExists(key) {
       return (key.matches('^(foncier|locatif)_.+$')
@@ -502,7 +520,20 @@ service cloud.firestore {
         || (key.matches('^payment_.+$')
                 && exists(/databases/$(database)/documents/payments/$(key.replace('^payment_', ''))))
         || (key.matches('^dgiPayment_.+$')
-                && exists(/databases/$(database)/documents/dgiDeclarations/$(key.replace('^dgiPayment_', ''))));
+                && exists(/databases/$(database)/documents/dgiDeclarations/$(key.replace('^dgiPayment_', ''))))
+        // The receipts of the other DGI taxes' payments (dgiTaxReceipts.ts).
+        || (key.matches('^dgiTvaPayment_.+$')
+                && exists(/databases/$(database)/documents/dgiTvaPaiements/$(key.replace('^dgiTvaPayment_', ''))))
+        || (key.matches('^dgiIbpPayment_.+$')
+                && exists(/databases/$(database)/documents/dgiIbpPaiements/$(key.replace('^dgiIbpPayment_', ''))))
+        || (key.matches('^dgiIbpPetitesPayment_.+$')
+                && exists(/databases/$(database)/documents/dgiIbpPetitesPaiements/$(key.replace('^dgiIbpPetitesPayment_', ''))))
+        || (key.matches('^dgiAcomptePayment_.+$')
+                && exists(/databases/$(database)/documents/dgiAcomptePaiements/$(key.replace('^dgiAcomptePayment_', ''))))
+        || (key.matches('^dgiSoldeIbpPetitesPayment_.+$')
+                && exists(/databases/$(database)/documents/dgiSoldeIbpPetitesPaiements/$(key.replace('^dgiSoldeIbpPetitesPayment_', ''))))
+        || (key.matches('^dgiIbpMicroPayment_.+$')
+                && exists(/databases/$(database)/documents/dgiIbpMicroPaiements/$(key.replace('^dgiIbpMicroPayment_', ''))));
     }
     match /publicReceipts/{token} {
       allow get: if token.size() >= 20;
@@ -629,11 +660,89 @@ service cloud.firestore {
         && request.resource.data.createdByUid == request.auth.uid;
       allow update, delete: if false;
     }
-    // Bordereaux de versement d'acompte provisionnel — counted on the
-    // Declarations tab; nothing files them yet, so read only.
+    // Bordereaux de versement d'acompte provisionnel (ACOMPTE tab →
+    // "Nouvelle déclaration") — final once saved, filed in the caller's own
+    // name by the roles that may file a declaration.
     match /dgiAcompteDeclarations/{declId} {
       allow read: if canUseLeases();
-      allow create, update, delete: if false;
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid
+        && namesTaxpayer()
+        && isAmount(request.resource.data.impotPrecedent)
+        && isAmount(request.resource.data.acompteDu)
+        && request.resource.data.modePaiement in ['Chèque certifié', 'Virement', 'Autres']
+        && isAmount(request.resource.data.montantPaye);
+      allow update, delete: if false;
+    }
+    // Payments of the ACOMPTE bordereaux (Accountant tab → "Fill in
+    // declaration", N° and date of the récépissé) — final once saved, one per
+    // bordereau (derived id), filed in the caller's own name.
+    match /dgiAcomptePaiements/{payId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Supervisor', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid
+        && paysOnce(payId)
+        && exists(/databases/$(database)/documents/dgiAcompteDeclarations/$(request.resource.data.declarationId));
+      allow update, delete: if false;
+    }
+    // Bordereaux de versement du solde de l'IBP à charge des petites
+    // entreprises (SOLDE IBP-PE, Declarations tab → "Nouvelle déclaration") —
+    // final once saved, filed in the caller's own name by the roles that may
+    // file a declaration.
+    match /dgiSoldeIbpPetitesDeclarations/{declId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid
+        && namesTaxpayer()
+        && isAmount(request.resource.data.impotDeclare)
+        && isAmount(request.resource.data.acomptePaye)
+        && isAmount(request.resource.data.soldeDu)
+        && request.resource.data.modePaiement in ['Espèces']
+        && isAmount(request.resource.data.montantPaye);
+      allow update, delete: if false;
+    }
+    // Payments of the SOLDE IBP-PE bordereaux (Accountant tab → "Fill in
+    // declaration") — final once saved, one per bordereau (derived id), filed
+    // in the caller's own name by the roles that may file a payment.
+    match /dgiSoldeIbpPetitesPaiements/{payId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Supervisor', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid
+        && paysOnce(payId)
+        && exists(/databases/$(database)/documents/dgiSoldeIbpPetitesDeclarations/$(request.resource.data.declarationId));
+      allow update, delete: if false;
+    }
+    // Déclarations de l'impôt forfaitaire à charge des micro-entreprises en
+    // matière d'IBP (IBP-MICRO tab → "Nouvelle déclaration") — final once
+    // saved, filed in the caller's own name by the roles that may file a
+    // declaration.
+    match /dgiIbpMicroDeclarations/{declId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid
+        && namesTaxpayer()
+        && isAmount(request.resource.data.chiffreAffairesAnnuel)
+        && isAmount(request.resource.data.impotForfaitaireAnnuel)
+        && request.resource.data.modePaiement in ['Espèces', 'Chèque certifié', 'Virement']
+        && isAmount(request.resource.data.montantPaye);
+      allow update, delete: if false;
+    }
+    // Payments of the IBP-MICRO declarations (Accountant tab → "Fill in
+    // declaration", N° and date of the quittance) — final once saved, one per
+    // declaration (derived id), filed in the caller's own name.
+    match /dgiIbpMicroPaiements/{payId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Supervisor', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid
+        && paysOnce(payId)
+        && exists(/databases/$(database)/documents/dgiIbpMicroDeclarations/$(request.resource.data.declarationId));
+      allow update, delete: if false;
     }
     match /dgiIbpPetitesDeclarations/{declId} {
       allow read: if canUseLeases();

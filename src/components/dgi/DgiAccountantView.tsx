@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, BadgeCheck, Clock, FilePen, Loader2, Lock, PenLine, Printer, Receipt, Save, Search, X } from 'lucide-react';
-import { DgiReceiptModal } from './DgiReceiptModal';
+import { DgiReceiptModal, type DgiReceiptModel } from './DgiReceiptModal';
+import { receiptOfRow } from './dgiTaxReceipts';
 import { Button, EmptyState, MetricStrip, PageHeader, Panel, TableSkeleton } from '../ui';
 import { TaxpayerSearch } from '../transfer/TaxpayerSearch';
-import { subscribeToBusinesses } from '../../services/dbService';
 import { useToast } from '../../contexts/ToastContext';
 import {
   DGI_MODES_PAIEMENT,
@@ -14,7 +14,7 @@ import {
 } from '../../services/dgiDeclarationService';
 import type { Business, UserRole } from '../../types';
 import { formatMontant } from './DgiCalculImpotView';
-import { latestCalculOf, unsettledCalculs } from '../../utils/dgiRecords';
+import { unsettledCalculs } from '../../utils/dgiRecords';
 import { todayDateString } from '../../utils/date';
 import { parseFigure } from '../../utils/parseFigure';
 import { normalizeReference } from '../../utils/bankReference';
@@ -26,36 +26,24 @@ import {
 } from '../../services/dgiCalculImpotService';
 import { impotTotalDuOf, montantsPayesOf, sumMontantsPayes } from '../../services/dgiDeclarationService';
 import {
-  subscribeToDgiIbpPetitesDeclarations,
-  subscribeToDgiIbpPetitesPaiements,
-  type DgiIbpPetiteDeclaration,
-  type DgiIbpPetitePaiement,
-} from '../../services/dgiIbpPetitesService';
-import {
-  subscribeToDgiTvaDeclarations,
-  subscribeToDgiTvaPaiements,
-  type DgiTvaDeclaration,
-  type DgiTvaPaiement,
-} from '../../services/dgiTvaService';
-import {
-  subscribeToDgiIbpDeclarations,
-  subscribeToDgiIbpPaiements,
-  type DgiIbpDeclaration,
-  type DgiIbpPaiement,
-} from '../../services/dgiIbpService';
-import {
   confirmDgiPayment,
-  dgiPaymentConfirmationId,
-  subscribeToDgiPaymentConfirmations,
-  type DgiPaymentConfirmation,
   type DgiPaymentKind,
 } from '../../services/dgiPaymentConfirmationService';
 import {
+  KIND_INFO,
+  KINDS,
+  adresseOf,
+  useDgiPaymentRows,
+  type DgiPaymentRow,
+  type RowState,
+} from './useDgiPaymentRows';
+import {
+  FillAcomptePaiementCard,
+  FillIbpMicroPaiementCard,
   FillIbpPaiementCard,
   FillIbpPetitesPaiementCard,
+  FillSoldeIbpPetitesPaiementCard,
   FillTvaPaiementCard,
-  figureText,
-  tvaPeriodeLabel,
 } from './DgiTvaIbpPaymentCards';
 
 /** Amounts, one per line ("113 999 FC" / "250$"), or "—". */
@@ -81,64 +69,6 @@ const frDay = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split('-')
 /** An ISO timestamp → dd/mm/yyyy (local day). */
 const frStamp = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('fr-FR') : '—');
 
-/** The address shown under a taxpayer — the same line as on the card. */
-const adresseOf = (b: Business) => [b.physicalAddress, b.quartier, b.commune].filter(Boolean).join(', ');
-
-// ── One table for every declaration ──────────────────────────────────────────
-
-/**
- * The four heads of tax, each with its badge — so the declarations of all
- * four sit in one table and still read as different taxes. The official
- * titles stay in French in both languages.
- */
-const KIND_INFO: Record<DgiPaymentKind, { code: string; short: string; title: string; badge: string }> = {
-  ipr: {
-    code: 'IPR',
-    short: 'Rémunérations',
-    title: 'IMPÔTS PROFESSIONNEL ET EXCEPTIONNEL SUR LES RÉMUNÉRATIONS',
-    badge: 'bg-navy/10 text-navy',
-  },
-  tva: { code: 'TVA', short: 'Valeur ajoutée', title: 'TAXE SUR LA VALEUR AJOUTEE', badge: 'bg-accent-soft text-accent-dark' },
-  ibp: {
-    code: 'IBP',
-    short: 'Bénéfices — grandes et moyennes',
-    title: 'IMPÔT SUR LES BENEFICES ET PROFITS A CHARGE DES GRANDES ET MOYENNES ENTREPRISES',
-    badge: 'bg-sage/12 text-sage',
-  },
-  ibpPetites: {
-    code: 'IBP-PE',
-    short: 'Bénéfices — petites',
-    title: 'DECLARATION DE IBP A CHARGE DES PETITES ENTREPRISES',
-    badge: 'bg-warn/12 text-warn',
-  },
-};
-const KINDS: DgiPaymentKind[] = ['ipr', 'tva', 'ibp', 'ibpPetites'];
-
-type RowState = 'toFill' | 'toConfirm' | 'paid';
-
-/** One declaration of the Accountant table, whatever its tax. */
-interface AccountantRow {
-  key: string;
-  kind: DgiPaymentKind;
-  contribuableName: string;
-  contribuableNif?: string;
-  adresse?: string;
-  /** What the declaration covers: the month of salaries, the TVA month, the year. */
-  objet: string;
-  /** When it was declared (ISO), for the order and the "Déclaré le" column. */
-  declaredAt?: string;
-  /** The amount to pay, as text — one line per currency for the IPR. */
-  amountLines: string[];
-  /** The declaration itself, to open its "Fill in declaration" card. */
-  ipr?: DgiCalculImpot;
-  tva?: DgiTvaDeclaration;
-  ibp?: DgiIbpDeclaration;
-  ibpPetites?: DgiIbpPetiteDeclaration;
-  /** The payment the accountant filled in, once filled. */
-  payment?: { id: string; declarationId?: string; piece: string; pieceDate?: string; mode?: string };
-  confirmation?: DgiPaymentConfirmation;
-  state: RowState;
-}
 
 type StatusFilter = 'pending' | 'toFill' | 'toConfirm' | 'paid' | 'all';
 type KindFilter = 'all' | DgiPaymentKind;
@@ -156,181 +86,40 @@ const HEADERS = [
 
 /**
  * The Accountant tab of the DGI portal, as on the DPRNK portal: every
- * declaration of the Declarations tab — IPR, TVA, IBP and IBP-PE — in one
+ * declaration of the Declarations tab — IPR, TVA, IBP, IBP-PE, ACOMPTE, SOLDE IBP-PE and IBP-MICRO — in one
  * table, each marked with its tax. A declaration not filled yet shows "Fill in
  * declaration" (the accountant records the quittance, récépissé or
  * attestation); once filled, "Confirm payment" (its reference); once
  * confirmed, "Payé" with the reference and the date.
  */
-export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
+/** The Déclarations subtab: every declaration (IPR, TVA, IBP, IBP-PE, ACOMPTE, SOLDE IBP-PE, IBP-MICRO), to fill in and confirm. */
+const DgiAccountantDeclarations: React.FC<{ actor: Actor }> = ({ actor }) => {
   // Filing and confirming a payment are privileged acts. The read-only
   // Auditor may look at the tab but not act — the same rule as on DPRNK.
   const canConfirm = actor.role === 'Admin' || actor.role === 'Supervisor' || actor.role === 'Cashier';
 
-  const [taxpayers, setTaxpayers] = useState<Business[]>([]);
-  const [calculs, setCalculs] = useState<DgiCalculImpot[]>([]);
-  const [iprPaiements, setIprPaiements] = useState<DgiDeclaration[]>([]);
-  const [tvaDecls, setTvaDecls] = useState<DgiTvaDeclaration[]>([]);
-  const [tvaPaiements, setTvaPaiements] = useState<DgiTvaPaiement[]>([]);
-  const [ibpDecls, setIbpDecls] = useState<DgiIbpDeclaration[]>([]);
-  const [ibpPaiements, setIbpPaiements] = useState<DgiIbpPaiement[]>([]);
-  const [pmeDecls, setPmeDecls] = useState<DgiIbpPetiteDeclaration[]>([]);
-  const [pmePaiements, setPmePaiements] = useState<DgiIbpPetitePaiement[]>([]);
-  const [confirmations, setConfirmations] = useState<DgiPaymentConfirmation[]>([]);
-  const [loaded, setLoaded] = useState<Record<string, boolean>>({});
-  const [loadError, setLoadError] = useState('');
-  const mark = (k: string) => setLoaded((l) => (l[k] ? l : { ...l, [k]: true }));
-  const fail = () => setLoadError('Impossible de charger les déclarations.');
+  const {
+    taxpayers,
+    calculs,
+    iprPaiements,
+    tvaDecls,
+    tvaPaiements,
+    ibpDecls,
+    ibpPaiements,
+    pmeDecls,
+    pmePaiements,
+    acompteDecls,
+    acomptePaiements,
+    soldeDecls,
+    soldePaiements,
+    microDecls,
+    microPaiements,
+    confirmations,
+    rows,
+    loading,
+    loadError,
+  } = useDgiPaymentRows();
 
-  useEffect(() => subscribeToBusinesses((b) => setTaxpayers(b || [])), []);
-  useEffect(() => subscribeToDgiCalculsImpot((r) => { setCalculs(r); mark('calculs'); }), []);
-  useEffect(() => subscribeToDgiDeclarations((r) => { setIprPaiements(r); mark('ipr'); }, fail), []);
-  useEffect(() => subscribeToDgiTvaDeclarations((r) => { setTvaDecls(r); mark('tvaD'); }, fail), []);
-  useEffect(() => subscribeToDgiTvaPaiements((r) => { setTvaPaiements(r); mark('tvaP'); }, fail), []);
-  useEffect(() => subscribeToDgiIbpDeclarations((r) => { setIbpDecls(r); mark('ibpD'); }, fail), []);
-  useEffect(() => subscribeToDgiIbpPaiements((r) => { setIbpPaiements(r); mark('ibpP'); }, fail), []);
-  useEffect(() => subscribeToDgiIbpPetitesDeclarations((r) => { setPmeDecls(r); mark('pmeD'); }, fail), []);
-  useEffect(() => subscribeToDgiIbpPetitesPaiements((r) => { setPmePaiements(r); mark('pmeP'); }, fail), []);
-  useEffect(() => subscribeToDgiPaymentConfirmations((r) => { setConfirmations(r); mark('conf'); }, fail), []);
-  const loading = ['calculs', 'ipr', 'tvaD', 'tvaP', 'ibpD', 'ibpP', 'pmeD', 'pmeP', 'conf'].some((k) => !loaded[k]);
-
-  const taxpayerById = useMemo(() => new Map(taxpayers.map((b) => [b.id, b])), [taxpayers]);
-  const confirmationById = useMemo(() => new Map(confirmations.map((c) => [c.id, c])), [confirmations]);
-
-  /** Every declaration of the four taxes, with its payment state, newest first. */
-  const rows = useMemo<AccountantRow[]>(() => {
-    const out: AccountantRow[] = [];
-    const stateOf = (kind: DgiPaymentKind, paymentId?: string) => {
-      if (!paymentId) return { state: 'toFill' as RowState, confirmation: undefined };
-      const confirmation = confirmationById.get(dgiPaymentConfirmationId(kind, paymentId));
-      return { state: (confirmation ? 'paid' : 'toConfirm') as RowState, confirmation };
-    };
-    const adresseFor = (id: string, fallback?: string) => {
-      const b = taxpayerById.get(id);
-      return (b && adresseOf(b)) || fallback || '';
-    };
-
-    // IPR — a payment settles one Calcul d'impôt; a payment saved before that
-    // link existed stands for its taxpayer's latest one (as everywhere else).
-    const calculById = new Map(calculs.map((c) => [c.id, c]));
-    const iprObjet = (c?: DgiCalculImpot) => (c ? `Salaires du mois de ${moisLabel(c.salairesMois)} ${c.annee}` : '—');
-    for (const p of iprPaiements) {
-      const c = p.calculId ? calculById.get(p.calculId) : latestCalculOf(calculs, p.contribuableId);
-      out.push({
-        key: `ipr_paid_${p.id}`,
-        kind: 'ipr',
-        contribuableName: p.contribuableName || c?.contribuableName || '—',
-        contribuableNif: p.contribuableNif || c?.contribuableNif,
-        adresse: p.contribuableAdresse || adresseFor(p.contribuableId),
-        objet: iprObjet(c),
-        declaredAt: c?.createdAt || p.createdAt,
-        amountLines: montantsPayesOf(p, calculs).map(formatMontant),
-        ipr: c,
-        payment: {
-          id: p.id,
-          declarationId: p.calculId,
-          piece: p.numeroQuittance ? `Quittance n° ${p.numeroQuittance}` : '—',
-          pieceDate: p.dateQuittance,
-          mode: p.modePaiement,
-        },
-        ...stateOf('ipr', p.id),
-      });
-    }
-    for (const c of unsettledCalculs(calculs, iprPaiements)) {
-      out.push({
-        key: `ipr_${c.id}`,
-        kind: 'ipr',
-        contribuableName: c.contribuableName || '—',
-        contribuableNif: c.contribuableNif,
-        adresse: adresseFor(c.contribuableId),
-        objet: iprObjet(c),
-        declaredAt: c.createdAt,
-        amountLines: impotTotalDuOf(c).map(formatMontant),
-        ipr: c,
-        state: 'toFill',
-      });
-    }
-
-    // TVA, IBP, IBP-PE — one payment per declaration (declarationId).
-    const pushSimple = <D extends { id: string; contribuableId: string; contribuableName: string; contribuableNif?: string; contribuableAdresse?: string; createdAt: string }, P extends { id: string; declarationId: string; contribuableId: string; contribuableName: string; contribuableNif?: string; contribuableAdresse?: string; modePaiement: string; montantPaye: number; createdAt: string }>(
-      kind: DgiPaymentKind,
-      decls: D[],
-      paiements: P[],
-      objet: (d: D | undefined, p: P | undefined) => string,
-      amountOf: (d: D) => number | null,
-      pieceOf: (p: P) => { piece: string; pieceDate?: string },
-      attach: (r: AccountantRow, d: D) => void,
-    ) => {
-      const paidBy = new Map(paiements.map((p) => [p.declarationId, p]));
-      const declById = new Map(decls.map((d) => [d.id, d]));
-      for (const d of decls) {
-        const p = paidBy.get(d.id);
-        const amount = p ? p.montantPaye : amountOf(d);
-        const row: AccountantRow = {
-          key: `${kind}_${d.id}`,
-          kind,
-          contribuableName: d.contribuableName || '—',
-          contribuableNif: d.contribuableNif,
-          adresse: adresseFor(d.contribuableId, d.contribuableAdresse),
-          objet: objet(d, p),
-          declaredAt: d.createdAt,
-          amountLines: amount === null || amount === undefined ? ['—'] : [figureText(amount)],
-          ...(p ? { payment: { id: p.id, declarationId: d.id, mode: p.modePaiement, ...pieceOf(p) } } : {}),
-          ...stateOf(kind, p?.id),
-        };
-        attach(row, d);
-        out.push(row);
-      }
-      // A payment whose declaration is no longer listed still shows.
-      for (const p of paiements) {
-        if (declById.has(p.declarationId)) continue;
-        out.push({
-          key: `${kind}_paid_${p.id}`,
-          kind,
-          contribuableName: p.contribuableName || '—',
-          contribuableNif: p.contribuableNif,
-          adresse: p.contribuableAdresse || adresseFor(p.contribuableId),
-          objet: objet(undefined, p),
-          declaredAt: p.createdAt,
-          amountLines: [figureText(p.montantPaye)],
-          payment: { id: p.id, declarationId: p.declarationId, mode: p.modePaiement, ...pieceOf(p) },
-          ...stateOf(kind, p.id),
-        });
-      }
-    };
-    pushSimple(
-      'tva',
-      tvaDecls,
-      tvaPaiements,
-      (d, p) => tvaPeriodeLabel(d?.periode || p?.periode),
-      (d) => d.tvaNetteAVerser,
-      (p) => ({ piece: p.numeroRecepisse ? `Récépissé n° ${p.numeroRecepisse}` : '—', pieceDate: p.dateRecepisse }),
-      (r, d) => (r.tva = d),
-    );
-    pushSimple(
-      'ibp',
-      ibpDecls,
-      ibpPaiements,
-      (d, p) => `Exercice ${d?.annee ?? p?.annee ?? '—'}`,
-      (d) => (typeof d.figures?.soldeAPayer === 'number' ? d.figures.soldeAPayer : null),
-      (p) => ({ piece: p.numeroAttestation ? `Attestation n° ${p.numeroAttestation}` : '—', pieceDate: p.dateDepot }),
-      (r, d) => (r.ibp = d),
-    );
-    pushSimple(
-      'ibpPetites',
-      pmeDecls,
-      pmePaiements,
-      (d, p) => {
-        const annee = d?.annee ?? p?.annee;
-        return [annee !== undefined ? `Année ${annee}` : '', d?.natureActivite || ''].filter(Boolean).join(' · ') || '—';
-      },
-      (d) => d.montantPaye,
-      (p) => ({ piece: p.numeroRecepisse ? `Récépissé n° ${p.numeroRecepisse}` : '—', pieceDate: p.dateRecepisse }),
-      (r, d) => (r.ibpPetites = d),
-    );
-
-    return out.sort((a, b) => (b.declaredAt || '').localeCompare(a.declaredAt || ''));
-  }, [calculs, iprPaiements, tvaDecls, tvaPaiements, ibpDecls, ibpPaiements, pmeDecls, pmePaiements, confirmationById, taxpayerById]);
 
   // ── Filters ────────────────────────────────────────────────────────────────
   const [status, setStatus] = useState<StatusFilter>('pending');
@@ -363,8 +152,11 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
   }, [rows, kindFilter, status, q]);
 
   // ── Cards ──────────────────────────────────────────────────────────────────
-  const [fillRow, setFillRow] = useState<AccountantRow | null>(null);
-  const [confirmRow, setConfirmRow] = useState<AccountantRow | null>(null);
+  const [fillRow, setFillRow] = useState<DgiPaymentRow | null>(null);
+  const [confirmRow, setConfirmRow] = useState<DgiPaymentRow | null>(null);
+  /** The receipt open on screen — of any tax's recorded payment, with its QR code. */
+  const [receipt, setReceipt] = useState<DgiReceiptModel | null>(null);
+  const receiptData = { calculs, iprPaiements, tvaPaiements, ibpPaiements, pmePaiements, acomptePaiements, soldePaiements, microPaiements };
   /** References already used, to warn before the database refuses. */
   const usedReferences = useMemo(() => new Set(confirmations.map((c) => c.normalizedReference)), [confirmations]);
 
@@ -438,7 +230,7 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
 
       <Panel
         title="Paiements des déclarations"
-        subtitle="IPR, TVA, IBP et IBP-PE déclarés — remplissez chaque déclaration, puis confirmez son paiement avec sa référence."
+        subtitle="IPR, TVA, IBP, IBP-PE, ACOMPTE, SOLDE IBP-PE et IBP-MICRO déclarés — remplissez chaque déclaration, puis confirmez son paiement avec sa référence."
         padding="none"
       >
         <div className="px-6 py-3.5 border-b border-line flex flex-col gap-2.5">
@@ -592,6 +384,20 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
                                 </>
                               )}
                             </div>
+                            {/* The payment's receipt — on screen, this computer or the T6, with its QR code. */}
+                            {(() => {
+                              const rc = receiptOfRow(r, receiptData);
+                              return rc ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setReceipt(rc)}
+                                  className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:text-accent-dark cursor-pointer"
+                                >
+                                  <Receipt className="w-3 h-3" />
+                                  Reçu
+                                </button>
+                              ) : null;
+                            })()}
                           </>
                         ) : (
                           <span className="text-xs text-faint">—</span>
@@ -645,6 +451,9 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
 
       {!canConfirm && <p className="text-[12px] text-faint">Votre rôle consulte les paiements en lecture seule.</p>}
 
+      {/* Receipt of a recorded payment — of any tax, with the QR code of its public page. */}
+      <DgiReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />
+
       {/* "Fill in declaration": the card of the row's tax, opened on its declaration. */}
       {fillRow && canConfirm && fillRow.kind === 'ipr' && (
         <FillDeclarationCard
@@ -687,6 +496,36 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
           onClose={() => setFillRow(null)}
         />
       )}
+      {fillRow && canConfirm && fillRow.kind === 'acompte' && (
+        <FillAcomptePaiementCard
+          taxpayers={taxpayers}
+          declarations={acompteDecls}
+          paiements={acomptePaiements}
+          actor={actor}
+          initialDeclaration={fillRow.acompte || null}
+          onClose={() => setFillRow(null)}
+        />
+      )}
+      {fillRow && canConfirm && fillRow.kind === 'ibpMicro' && (
+        <FillIbpMicroPaiementCard
+          taxpayers={taxpayers}
+          declarations={microDecls}
+          paiements={microPaiements}
+          actor={actor}
+          initialDeclaration={fillRow.ibpMicro || null}
+          onClose={() => setFillRow(null)}
+        />
+      )}
+      {fillRow && canConfirm && fillRow.kind === 'soldeIbpPetites' && (
+        <FillSoldeIbpPetitesPaiementCard
+          taxpayers={taxpayers}
+          declarations={soldeDecls}
+          paiements={soldePaiements}
+          actor={actor}
+          initialDeclaration={fillRow.soldeIbpPetites || null}
+          onClose={() => setFillRow(null)}
+        />
+      )}
 
       {/* "Confirm payment": the row's filled payment, confirmed with its reference. */}
       {confirmRow && canConfirm && (
@@ -707,7 +546,7 @@ export const DgiAccountantView: React.FC<{ actor: Actor }> = ({ actor }) => {
  * accountant's check that the money was received.
  */
 const ConfirmDgiPaymentCard: React.FC<{
-  row: AccountantRow;
+  row: DgiPaymentRow;
   actor: Actor;
   usedReferences: Set<string>;
   onClose: () => void;
@@ -895,8 +734,9 @@ const PAYMENT_HEADERS: { label: string; w: string }[] = [
 ];
 
 /**
- * The Payment History tab of the DGI portal — right below Accountant: every
- * payment recorded on the "Fill in declaration" card, with its receipt.
+ * The Historique des paiements subtab of the Accountant tab (the former
+ * Payment History tab): every IPR payment recorded on the "Fill in
+ * declaration" card, with its receipt.
  */
 export const DgiPaymentHistoryView: React.FC = () => {
   const [rows, setRows] = useState<DgiDeclaration[]>([]);
@@ -1458,5 +1298,78 @@ const FillDeclarationCard: React.FC<{
         </div>
       </div>
     </div>
+  );
+};
+
+// ── The Accountant tab and its subtabs ───────────────────────────────────────
+
+/** Subtabs of the Accountant tab — as on the DPRNK portal's Accountant. */
+export type DgiAccountantSubTab = 'declarations' | 'payments';
+
+const ACCOUNTANT_SUBTABS: { id: DgiAccountantSubTab; label: string; hint: string }[] = [
+  { id: 'declarations', label: 'Déclarations', hint: 'Paiements des déclarations IPR, TVA, IBP, IBP-PE, ACOMPTE, SOLDE IBP-PE et IBP-MICRO' },
+  // Payment History — formerly its own tab, right below Accountant.
+  { id: 'payments', label: 'Historique des paiements', hint: 'Encaissements et reçus officiels' },
+];
+
+/** Same segmented control as the DPRNK Accountant's subtabs. */
+const AccountantSubTabs: React.FC<{
+  active: DgiAccountantSubTab;
+  onChange: (id: DgiAccountantSubTab) => void;
+  tabs: DgiAccountantSubTab[];
+}> = ({ active, onChange, tabs }) => (
+  <div
+    role="tablist"
+    aria-label="Sections du comptable"
+    className="inline-flex items-center gap-1 p-1 rounded-[12px] bg-surface2 border border-line"
+  >
+    {ACCOUNTANT_SUBTABS.filter((tab) => tabs.includes(tab.id)).map((tab) => {
+      const isActive = tab.id === active;
+      return (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          aria-selected={isActive}
+          title={tab.hint}
+          onClick={() => onChange(tab.id)}
+          className={`px-4 py-2 rounded-[9px] text-xs font-semibold transition-premium cursor-pointer whitespace-nowrap ${
+            isActive
+              ? 'bg-surface text-accent shadow-[0_2px_8px_oklch(20%_0.03_260/0.08)] border border-accent/20'
+              : 'text-muted hover:text-ink border border-transparent'
+          }`}
+        >
+          {tab.label}
+        </button>
+      );
+    })}
+  </div>
+);
+
+/**
+ * The Accountant tab of the DGI portal: Déclarations (fill in and confirm the
+ * payments of the four taxes) and, for whoever may see it, Historique des
+ * paiements — the former Payment History tab, now a subtab as on DPRNK.
+ */
+export const DgiAccountantView: React.FC<{
+  actor: Actor;
+  /** Whether the role may see Historique des paiements (the "payments" permission). */
+  canSeePayments?: boolean;
+  /** The subtab to open on (anything navigating to 'payments' opens 'payments'). */
+  initialSubTab?: DgiAccountantSubTab;
+}> = ({ actor, canSeePayments = false, initialSubTab }) => {
+  const tabs: DgiAccountantSubTab[] = canSeePayments ? ['declarations', 'payments'] : ['declarations'];
+  const [chosenSubTab, setSubTab] = useState<DgiAccountantSubTab>(initialSubTab ?? 'declarations');
+  const subTab: DgiAccountantSubTab = tabs.includes(chosenSubTab) ? chosenSubTab : 'declarations';
+
+  return (
+    <>
+      {tabs.length > 1 && (
+        <div className="mb-6">
+          <AccountantSubTabs active={subTab} onChange={setSubTab} tabs={tabs} />
+        </div>
+      )}
+      {subTab === 'payments' ? <DgiPaymentHistoryView /> : <DgiAccountantDeclarations actor={actor} />}
+    </>
   );
 };

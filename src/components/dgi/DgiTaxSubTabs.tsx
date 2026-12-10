@@ -40,7 +40,11 @@ export function DgiTaxSubTabs<T extends string>({
       aria-label={ariaLabel}
       className={`grid gap-3 ${
         stacked
-          ? '[grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]'
+          ? codeOnly
+            ? // Code-only tiles (Declarations: seven taxes) narrow enough to keep
+              // every tile on one line on a laptop screen, from 1280px wide.
+              '[grid-template-columns:repeat(auto-fit,minmax(118px,1fr))]'
+            : '[grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]'
           : '[grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]'
       }`}
     >
@@ -57,7 +61,7 @@ export function DgiTaxSubTabs<T extends string>({
             onClick={() => onChange(tab.id)}
             className={`group flex ${
               stacked ? 'flex-col items-start justify-start gap-2' : 'items-center gap-3'
-            } text-left px-4 py-3.5 rounded-[14px] border transition-premium cursor-pointer min-w-0 ${
+            } text-left ${codeOnly ? 'px-3' : 'px-4'} py-3.5 rounded-[14px] border transition-premium cursor-pointer min-w-0 ${
               isActive
                 ? 'bg-surface border-accent/40 shadow-[0_4px_14px_oklch(20%_0.03_260/0.08)]'
                 : 'bg-surface2/60 border-line hover:bg-surface hover:border-line'
@@ -65,7 +69,9 @@ export function DgiTaxSubTabs<T extends string>({
           >
             <span
               data-no-i18n
-              className={`shrink-0 inline-flex items-center justify-center min-w-[44px] h-7 px-2 rounded-[8px] text-[11px] font-bold tracking-[0.08em] ${
+              className={`shrink-0 inline-flex items-center justify-center min-w-[44px] h-7 px-2 rounded-[8px] text-[11px] font-bold whitespace-nowrap ${
+                codeOnly ? 'tracking-[0.05em]' : 'tracking-[0.08em]'
+              } ${
                 isActive ? 'bg-accent text-white' : 'bg-surface text-muted border border-line group-hover:text-ink'
               }`}
             >

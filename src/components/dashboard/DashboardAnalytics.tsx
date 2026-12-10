@@ -29,20 +29,20 @@ import { EmptyState, Panel } from '../ui';
 
 // Chart colours — a categorical palette checked for colour-blind separation
 // and contrast on the panel surface (blue, orange, green, in that fixed order).
-const SERIES = ['#2f63b0', '#dc5f2a', '#1f9e7c'] as const;
-const GRID = 'oklch(91% 0.012 85)';
+export const SERIES = ['#2f63b0', '#dc5f2a', '#1f9e7c'] as const;
+export const GRID = 'oklch(91% 0.012 85)';
 
-const MONTHS: Record<'en' | 'fr', string[]> = {
+export const MONTHS: Record<'en' | 'fr', string[]> = {
   en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
   fr: ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'],
 };
-const MONTHS_LONG: Record<'en' | 'fr', string[]> = {
+export const MONTHS_LONG: Record<'en' | 'fr', string[]> = {
   en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
   fr: ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'],
 };
 
 /** A clean axis maximum (1, 2, 2.5 or 5 × a power of ten) at or above `v`. */
-function niceCeil(v: number): number {
+export function niceCeil(v: number): number {
   if (v <= 0) return 1;
   const p = Math.pow(10, Math.floor(Math.log10(v)));
   for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
@@ -50,16 +50,16 @@ function niceCeil(v: number): number {
 }
 
 /** Axis tick: in full under 10 000, compact above (10K, 1.5M). */
-function tick(v: number): string {
+export function tick(v: number): string {
   if (v >= 1_000_000) return `${+(v / 1_000_000).toFixed(1)}M`;
   if (v >= 10_000) return `${+(v / 1_000).toFixed(1)}K`;
   return Math.round(v).toLocaleString('fr-FR').replace(/ | /g, ' ');
 }
 
-const pct = (v: number) => `${(Math.round(v * 10) / 10).toLocaleString('fr-FR')} %`;
+export const pct = (v: number) => `${(Math.round(v * 10) / 10).toLocaleString('fr-FR')} %`;
 
 /** "Chart / Table" switch in a panel header: every chart has its table. */
-const ViewSwitch: React.FC<{ table: boolean; onChange: (table: boolean) => void }> = ({ table, onChange }) => (
+export const ViewSwitch: React.FC<{ table: boolean; onChange: (table: boolean) => void }> = ({ table, onChange }) => (
   <div role="group" aria-label="Display" className="inline-flex items-center p-0.5 rounded-[10px] bg-surface2 border border-line text-[12px]">
     {[
       { t: false, label: 'Chart', icon: <BarChart3 className="w-3.5 h-3.5" /> },
@@ -81,8 +81,8 @@ const ViewSwitch: React.FC<{ table: boolean; onChange: (table: boolean) => void 
   </div>
 );
 
-const TH = 'px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.07em] text-faint text-left whitespace-nowrap';
-const TD = 'px-4 py-2.5 text-xs text-ink';
+export const TH = 'px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.07em] text-faint text-left whitespace-nowrap';
+export const TD = 'px-4 py-2.5 text-xs text-ink';
 
 // ── 1. Collections over the last 12 months ───────────────────────────────────
 
