@@ -8,6 +8,9 @@ import { DGI_DECLARATIONS_COLLECTION } from './dgiDeclarationService';
 import { DGI_TVA_PAIEMENTS_COLLECTION } from './dgiTvaService';
 import { DGI_IBP_PAIEMENTS_COLLECTION } from './dgiIbpService';
 import { DGI_IBP_PETITES_PAIEMENTS_COLLECTION } from './dgiIbpPetitesService';
+import { DGI_SOLDE_IBP_PETITES_PAIEMENTS_COLLECTION } from './dgiSoldeIbpPetitesService';
+import { DGI_ACOMPTE_PAIEMENTS_COLLECTION } from './dgiAcompteService';
+import { DGI_IBP_MICRO_PAIEMENTS_COLLECTION } from './dgiIbpMicroService';
 
 /**
  * "Confirm payment" of the DGI Accountant tab — the second step after "Fill in
@@ -26,8 +29,8 @@ import { DGI_IBP_PETITES_PAIEMENTS_COLLECTION } from './dgiIbpPetitesService';
 export const DGI_PAYMENT_CONFIRMATIONS_COLLECTION = 'dgiPaymentConfirmations';
 export const DGI_PAYMENT_REFERENCE_CLAIMS_COLLECTION = 'dgiPaymentReferenceClaims';
 
-/** The four heads of tax the DGI Accountant handles. */
-export type DgiPaymentKind = 'ipr' | 'tva' | 'ibp' | 'ibpPetites';
+/** What the DGI Accountant handles: the four heads of tax, the ACOMPTE and SOLDE IBP-PE bordereaux and the IBP-MICRO declarations. */
+export type DgiPaymentKind = 'ipr' | 'tva' | 'ibp' | 'ibpPetites' | 'acompte' | 'soldeIbpPetites' | 'ibpMicro';
 
 /** Where each kind's filled payments live. */
 export const DGI_PAYMENT_COLLECTIONS: Record<DgiPaymentKind, string> = {
@@ -35,6 +38,9 @@ export const DGI_PAYMENT_COLLECTIONS: Record<DgiPaymentKind, string> = {
   tva: DGI_TVA_PAIEMENTS_COLLECTION,
   ibp: DGI_IBP_PAIEMENTS_COLLECTION,
   ibpPetites: DGI_IBP_PETITES_PAIEMENTS_COLLECTION,
+  acompte: DGI_ACOMPTE_PAIEMENTS_COLLECTION,
+  soldeIbpPetites: DGI_SOLDE_IBP_PETITES_PAIEMENTS_COLLECTION,
+  ibpMicro: DGI_IBP_MICRO_PAIEMENTS_COLLECTION,
 };
 
 export interface DgiPaymentConfirmation {

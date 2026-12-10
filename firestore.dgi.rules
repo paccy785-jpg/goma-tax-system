@@ -629,11 +629,67 @@ service cloud.firestore {
         && request.resource.data.createdByUid == request.auth.uid;
       allow update, delete: if false;
     }
-    // Bordereaux de versement d'acompte provisionnel — counted on the
-    // Declarations tab; nothing files them yet, so read only.
+    // Bordereaux de versement d'acompte provisionnel (ACOMPTE tab →
+    // "Nouvelle déclaration") — final once saved, filed in the caller's own
+    // name by the roles that may file a declaration.
     match /dgiAcompteDeclarations/{declId} {
       allow read: if canUseLeases();
-      allow create, update, delete: if false;
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+    // Payments of the ACOMPTE bordereaux (Accountant tab → "Fill in
+    // declaration", N° and date of the récépissé) — final once saved, one per
+    // bordereau (derived id), filed in the caller's own name.
+    match /dgiAcomptePaiements/{payId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Supervisor', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+    // Bordereaux de versement du solde de l'IBP à charge des petites
+    // entreprises (SOLDE IBP-PE, Declarations tab → "Nouvelle déclaration") —
+    // final once saved, filed in the caller's own name by the roles that may
+    // file a declaration.
+    match /dgiSoldeIbpPetitesDeclarations/{declId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+    // Payments of the SOLDE IBP-PE bordereaux (Accountant tab → "Fill in
+    // declaration") — final once saved, one per bordereau (derived id), filed
+    // in the caller's own name by the roles that may file a payment.
+    match /dgiSoldeIbpPetitesPaiements/{payId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Supervisor', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+    // Déclarations de l'impôt forfaitaire à charge des micro-entreprises en
+    // matière d'IBP (IBP-MICRO tab → "Nouvelle déclaration") — final once
+    // saved, filed in the caller's own name by the roles that may file a
+    // declaration.
+    match /dgiIbpMicroDeclarations/{declId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+    // Payments of the IBP-MICRO declarations (Accountant tab → "Fill in
+    // declaration", N° and date of the quittance) — final once saved, one per
+    // declaration (derived id), filed in the caller's own name.
+    match /dgiIbpMicroPaiements/{payId} {
+      allow read: if canUseLeases();
+      allow create: if canUseLeases()
+        && callerRole() in ['Admin', 'Supervisor', 'Cashier']
+        && request.resource.data.createdByUid == request.auth.uid;
+      allow update, delete: if false;
     }
     match /dgiIbpPetitesDeclarations/{declId} {
       allow read: if canUseLeases();

@@ -14,10 +14,11 @@ import { UsersView } from './UsersView';
 import { ReceptionView } from './ReceptionView';
 import { AnnouncementBoardView } from './AnnouncementBoardView';
 import { FieldAgentsView } from './FieldAgentsView';
+import { DgiFieldTaxpayerLookup } from './fieldAgents/DgiFieldTaxpayerLookup';
 import { PayrollView } from './PayrollView';
 import { ExpensesView } from './ExpensesView';
 import { DgiDashboardView } from './dgi/DgiDashboardView';
-import { DgiAccountantView, DgiPaymentHistoryView } from './dgi/DgiAccountantView';
+import { DgiAccountantView } from './dgi/DgiAccountantView';
 import { DgiDeclarationsView } from './dgi/DgiDeclarationsView';
 import { DgiTaxpayerProfileView } from './dgi/DgiTaxpayerProfileView';
 import { ensureAddressRegistrySeeded } from '../services/addressService';
@@ -45,9 +46,8 @@ interface DgiPortalViewProps {
  * - taxpayer-profile: Tax Payer Profile — a taxpayer search field (not the
  *               DPRNK Tax Payer Profile module)
  * - bank-agent: Accountant — "Fill in declaration" and the saved declarations
- *               (not the DPRNK Accountant module)
- * - payments:   Payment History — DGI only, right below Accountant (on DPRNK
- *               it is a subtab of Accountant)
+ *               (not the DPRNK Accountant module), with Payment History as
+ *               its subtab, as on DPRNK
  * - announcements: Announcement Board — posts, issue threads, memos and the
  *               board schedule, on the DGI database's own announcements
  * - field-agents: Field Agents — right below the Announcement Board
@@ -60,7 +60,7 @@ interface DgiPortalViewProps {
  *               Avenue) the enrolment card's address dropdowns read
  * - users:      Users — the DGI portal's own accounts
  */
-const DGI_TABS: NavigationItem[] = ['reception', 'dashboard', 'businesses', 'declarations', 'taxpayer-profile', 'bank-agent', 'payments', 'announcements', 'field-agents', 'payroll', 'expenses', 'settings', 'users'];
+const DGI_TABS: NavigationItem[] = ['reception', 'dashboard', 'businesses', 'declarations', 'taxpayer-profile', 'bank-agent', 'announcements', 'field-agents', 'payroll', 'expenses', 'settings', 'users'];
 
 /**
  * Settings subtabs in the DGI portal: the address hierarchy, and the
@@ -81,7 +81,24 @@ const DGI_REGISTRATION_SUBTABS: RegistrySubTab[] = ['roll'];
  */
 export const DgiPortalView: React.FC<DgiPortalViewProps> = ({ onSwitchPortal, rolePermissions }) => {
   const { userRole, currentUser, userProfile } = useAuth();
-  const [currentView, setCurrentView] = useState<NavigationItem>('dashboard') /* the Dashboard is the landing tab, as on DPRNK */;
+  const [currentView, setView] = useState<NavigationItem>('dashboard') /* the Dashboard is the landing tab, as on DPRNK */;
+  /**
+   * Payment History is a subtab of Accountant, as on DPRNK. Anything that
+   * still navigates to 'payments' opens Accountant on that subtab; the counter
+   * remounts Accountant so the request takes effect even when it is open.
+   */
+  const [paymentsRequest, setPaymentsRequest] = useState(0);
+  const [openOnPayments, setOpenOnPayments] = useState(false);
+  const setCurrentView = (view: NavigationItem) => {
+    if (view === 'payments') {
+      setView('bank-agent');
+      setOpenOnPayments(true);
+      setPaymentsRequest((n) => n + 1);
+    } else {
+      setView(view);
+      setOpenOnPayments(false);
+    }
+  };
   const [isMobileOpen, setIsMobileOpen] = useState<boolean>(false);
 
   // The DGI database starts with no address hierarchy, which would leave the
@@ -92,8 +109,8 @@ export const DgiPortalView: React.FC<DgiPortalViewProps> = ({ onSwitchPortal, ro
     if (userRole === 'Admin') void ensureAddressRegistrySeeded();
   }, [userRole]);
 
-  // Payment History was a subtab of Accountant: whoever may open Accountant
-  // keeps seeing it, now as its own tab right below.
+  // Payment History is a subtab of Accountant: whoever may open Accountant
+  // sees it there (the "payments" permission, granted with Accountant).
   const basePermitted = rolePermissions?.[userRole] || DEFAULT_ROLE_PERMISSIONS[userRole] || [];
   const permitted: NavigationItem[] =
     basePermitted.includes('bank-agent') && !basePermitted.includes('payments') ? [...basePermitted, 'payments'] : basePermitted;
@@ -156,8 +173,9 @@ export const DgiPortalView: React.FC<DgiPortalViewProps> = ({ onSwitchPortal, ro
             {effectiveView === 'expenses' && <ExpensesView userRole={userRole} />}
             {/* Announcement Board — the same module as on DPRNK. */}
             {effectiveView === 'announcements' && <AnnouncementBoardView userRole={userRole} />}
-            {/* Field Agents — right below the Announcement Board, on this portal's database. */}
-            {effectiveView === 'field-agents' && <FieldAgentsView userRole={userRole} />}
+            {/* Field Agents — right below the Announcement Board, on this portal's database;
+                its Taxpayer lookup reads the DGI declarations and payments (never DPRNK's). */}
+            {effectiveView === 'field-agents' && <FieldAgentsView userRole={userRole} lookup={<DgiFieldTaxpayerLookup />} />}
             {/* Reception — the same module as on DPRNK. */}
             {effectiveView === 'reception' && <ReceptionView userRole={userRole} />}
             {/* Declarations — the Calcul d'impôt subtab. */}
@@ -176,6 +194,9 @@ export const DgiPortalView: React.FC<DgiPortalViewProps> = ({ onSwitchPortal, ro
             {/* Accountant — "Fill in declaration" and the saved declarations. */}
             {effectiveView === 'bank-agent' && (
               <DgiAccountantView
+                key={`bank-agent-${paymentsRequest}`}
+                canSeePayments={permitted.includes('payments')}
+                initialSubTab={openOnPayments ? 'payments' : undefined}
                 actor={{
                   uid: currentUser?.uid || 'anonymous',
                   displayName: userProfile?.displayName || 'Tax Officer',
@@ -183,8 +204,6 @@ export const DgiPortalView: React.FC<DgiPortalViewProps> = ({ onSwitchPortal, ro
                 }}
               />
             )}
-            {/* Payment History — right below Accountant: every payment recorded there. */}
-            {effectiveView === 'payments' && <DgiPaymentHistoryView />}
             {effectiveView === 'settings' && (
               <SettingsView
                 tabs={DGI_SETTINGS_TABS}

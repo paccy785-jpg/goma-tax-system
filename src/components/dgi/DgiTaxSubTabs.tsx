@@ -40,7 +40,11 @@ export function DgiTaxSubTabs<T extends string>({
       aria-label={ariaLabel}
       className={`grid gap-3 ${
         stacked
-          ? '[grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]'
+          ? codeOnly
+            ? // Code-only tiles (Declarations: seven taxes) narrow enough to keep
+              // every tile on one line on a laptop screen.
+              '[grid-template-columns:repeat(auto-fit,minmax(140px,1fr))]'
+            : '[grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]'
           : '[grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]'
       }`}
     >

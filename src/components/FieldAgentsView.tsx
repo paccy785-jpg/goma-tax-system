@@ -36,6 +36,12 @@ import { FieldTaxpayerLookup } from './fieldAgents/FieldTaxpayerLookup';
 
 interface FieldAgentsViewProps {
   userRole: UserRole;
+  /**
+   * The Taxpayer lookup subtab's screen. Left out on DPRNK (its own lookup:
+   * property and rental taxes); the DGI portal passes its own, read from the
+   * DGI declarations and payments — so neither portal shows the other's figures.
+   */
+  lookup?: React.ReactNode;
 }
 
 type StatusFilter = 'all' | FieldAgentStatus;
@@ -105,7 +111,7 @@ const formatDate = (iso: string) => {
 const inputClass =
   'w-full px-3.5 py-2 bg-surface2 border border-line rounded-[10px] text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none transition-premium font-sans';
 
-export const FieldAgentsView: React.FC<FieldAgentsViewProps> = ({ userRole }) => {
+export const FieldAgentsView: React.FC<FieldAgentsViewProps> = ({ userRole, lookup }) => {
   const { showToast } = useToast();
   const { userProfile } = useAuth();
   const canModify = userRole === 'Admin' || userRole === 'Supervisor';
@@ -216,7 +222,7 @@ export const FieldAgentsView: React.FC<FieldAgentsViewProps> = ({ userRole }) =>
       <FieldAgentsSubTabBar active={subTab} onChange={setSubTab} />
 
       {subTab === 'lookup' ? (
-        <FieldTaxpayerLookup />
+        lookup ?? <FieldTaxpayerLookup />
       ) : (
       <>
       <MetricStrip

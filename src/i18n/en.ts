@@ -1135,7 +1135,7 @@ export const EN: Record<string, string> = {
 "Déclarations à remplir par le comptable": "Declarations for the accountant to fill in",
 "Remplies — paiement à confirmer": "Filled — payment to confirm",
 "Confirmés avec leur référence": "Confirmed with their reference",
-"IPR, TVA, IBP et IBP-PE déclarés — remplissez chaque déclaration, puis confirmez son paiement avec sa référence.": "IPR, VAT, IBP and IBP-PE declared — fill in each declaration, then confirm its payment with its reference.",
+"IPR, TVA, IBP, IBP-PE, ACOMPTE, SOLDE IBP-PE et IBP-MICRO déclarés — remplissez chaque déclaration, puis confirmez son paiement avec sa référence.": "IPR, VAT, IBP, IBP-PE, ACOMPTE, SOLDE IBP-PE and IBP-MICRO declared — fill in each declaration, then confirm its payment with its reference.",
 "Tous les impôts": "All taxes",
 "Rémunérations": "Remuneration",
 "Valeur ajoutée": "Value added",
@@ -1145,5 +1145,61 @@ export const EN: Record<string, string> = {
 "Toutes les déclarations sont remplies et leurs paiements confirmés.": "Every declaration is filled in and its payment confirmed.",
 "Vérifiez votre connexion internet, puis rechargez la page.": "Check your internet connection, then reload the page.",
 "Je confirme que ce paiement a bien été reçu.": "I confirm that this payment was received.",
-"Montant payé de la déclaration choisie (onglet Declarations).": "Amount paid of the chosen declaration (Declarations tab)."
+"Montant payé de la déclaration choisie (onglet Declarations).": "Amount paid of the chosen declaration (Declarations tab).",
+// DGI Accountant subtabs (components/dgi/DgiAccountantView)
+"Sections du comptable": "Accountant sections",
+"Paiements des déclarations IPR, TVA, IBP, IBP-PE, ACOMPTE, SOLDE IBP-PE et IBP-MICRO": "Payments of the IPR, TVA, IBP, IBP-PE, ACOMPTE, SOLDE IBP-PE and IBP-MICRO declarations",
+// DGI Declarations — SOLDE IBP-PE subtab (components/dgi/DgiSoldeIbpPetitesView)
+"BORDEREAU DE VERSEMENT DU SOLDE DE IBP A CHARGE DES PETITES ENTREPRISES": "BALANCE PAYMENT SLIP FOR THE IBP PAYABLE BY SMALL ENTERPRISES",
+"Bordereaux de versement du solde de l’IBP à charge des petites entreprises enregistrés": "Saved balance payment slips for the IBP payable by small enterprises",
+// DGI Declarations — "Nouvelle déclaration" card of ACOMPTE and SOLDE IBP-PE (components/dgi/NouveauBordereauCard)
+"Les champs de ce bordereau ne sont pas encore définis.": "This slip's fields are not defined yet.",
+// DGI Declarations — SOLDE IBP-PE "Nouvelle déclaration" card (components/dgi/DgiSoldeIbpPetitesView)
+"Impôt déclaré": "Declared tax",
+"Acompte payé": "Instalment paid",
+"Solde dû": "Balance due",
+"L’acompte payé dépasse l’impôt déclaré.": "The instalment paid exceeds the declared tax.",
+"Saisissez un impôt déclaré valide.": "Enter a valid declared tax.",
+"Saisissez un acompte payé valide.": "Enter a valid instalment paid.",
+"Un bordereau enregistré est ajouté aux déclarations enregistrées et ne peut plus être modifié ni supprimé.": "A saved slip is added to the registered declarations and can no longer be changed or deleted.",
+"Montant payé = Solde dû — non modifiable": "Amount paid = Balance due — cannot be changed",
+// DGI Accountant — SOLDE IBP-PE (useDgiPaymentRows, FillSoldeIbpPetitesPaiementCard)
+"Solde — petites": "Balance — small",
+"Solde de l’IBP — petites entreprises": "IBP balance — small enterprises",
+"Solde dû du bordereau choisi (onglet Declarations).": "Balance due of the chosen slip (Declarations tab).",
+// DGI Accountant — SOLDE IBP-PE "Fill in declaration" card: the quittance
+"N° de la quittance": "Receipt No.",
+"La date de la quittance ne peut pas être dans le futur.": "The receipt date cannot be in the future.",
+"Ce numéro de quittance a déjà été utilisé pour un autre paiement.": "This receipt number has already been used for another payment.",
+// DGI Tax Payer Profile — SOLDE IBP-PE button (components/dgi/DgiTaxpayerProfileView)
+"Aucun bordereau SOLDE IBP-PE enregistré pour ce contribuable.": "No SOLDE IBP-PE slip saved for this taxpayer.",
+// DGI Declarations — ACOMPTE "Nouvelle déclaration" card (components/dgi/DgiAcompteView)
+"I. Identification du redevable": "I. Taxpayer identification",
+"II. Calcul de l’impôt": "II. Tax calculation",
+"Base de calcul": "Calculation basis",
+"Impôt dû au titre de l’exercice précédent": "Tax due for the previous financial year",
+"Acompte dû (20% de ligne 1)": "Instalment due (20% of line 1)",
+"Montant = (1) × 20 %": "Amount = (1) × 20 %",
+"Acompte dû = 20 % de la ligne 1 — non modifiable": "Instalment due = 20 % of line 1 — cannot be changed",
+"III. Mode de paiement": "III. Payment method",
+// DGI Tax Payer Profile — ACOMPTE button
+"Aucun bordereau ACOMPTE enregistré pour ce contribuable.": "No ACOMPTE slip saved for this taxpayer.",
+
+// DGI Accountant — ACOMPTE bordereaux (fill in with the récépissé).
+"Acompte provisionnel": "Provisional instalment",
+"Montant payé du bordereau choisi (onglet Declarations).": "Amount paid of the chosen slip (Declarations tab).",
+// DGI Declarations — IBP-MICRO subtab (components/dgi/DgiIbpMicroView)
+"DECLARATION DE L’IMPOT FORFAITAIRE A CHARGE DES MICRO ESES EN MATIERE D’IBP": "DECLARATION OF THE FLAT-RATE IBP TAX PAYABLE BY MICRO-ENTERPRISES",
+"Déclarations de l’impôt forfaitaire à charge des micro-entreprises en matière d’IBP enregistrées": "Saved declarations of the flat-rate IBP tax payable by micro-enterprises",
+// DGI Declarations — IBP-MICRO "Nouvelle déclaration" card
+"II. Chiffre d’affaires annuel": "II. Annual turnover",
+"III. Impôt forfaitaire annuel à payer": "III. Annual flat-rate tax payable",
+"IV. Mode de paiement": "IV. Payment method",
+"Chiffre d’affaires annuel": "Annual turnover",
+"Impôt forfaitaire annuel à payer": "Annual flat-rate tax payable",
+"Forfait — micro": "Flat rate — micro",
+"Impôt forfaitaire — micro-entreprises": "Flat-rate tax — micro-enterprises",
+"Saisissez le chiffre d’affaires annuel.": "Enter the annual turnover.",
+"Saisissez l’impôt forfaitaire annuel à payer.": "Enter the annual flat-rate tax payable.",
+"Une déclaration enregistrée est ajoutée aux déclarations enregistrées et ne peut plus être modifiée ni supprimée.": "A saved declaration is added to the registered declarations and can no longer be changed or deleted.",
 };
