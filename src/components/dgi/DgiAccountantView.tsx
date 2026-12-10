@@ -8,7 +8,6 @@ import { useToast } from '../../contexts/ToastContext';
 import {
   DGI_MODES_PAIEMENT,
   saveDgiDeclaration,
-  subscribeToDgiDeclarations,
   type DgiDeclaration,
   type DgiModePaiement,
 } from '../../services/dgiDeclarationService';
@@ -20,11 +19,10 @@ import { parseFigure } from '../../utils/parseFigure';
 import { normalizeReference } from '../../utils/bankReference';
 import {
   moisLabel,
-  subscribeToDgiCalculsImpot,
   type DgiCalculImpot,
   type MontantDevise,
 } from '../../services/dgiCalculImpotService';
-import { impotTotalDuOf, montantsPayesOf, sumMontantsPayes } from '../../services/dgiDeclarationService';
+import { impotTotalDuOf } from '../../services/dgiDeclarationService';
 import {
   confirmDgiPayment,
   type DgiPaymentKind,
@@ -44,6 +42,7 @@ import {
   FillIbpPetitesPaiementCard,
   FillSoldeIbpPetitesPaiementCard,
   FillTvaPaiementCard,
+  fcText,
 } from './DgiTvaIbpPaymentCards';
 
 /** Amounts, one per line ("113 999 FC" / "250$"), or "—". */
@@ -716,106 +715,157 @@ const ConfirmDgiPaymentCard: React.FC<{
 };
 
 /**
- * Historique des paiements: every payment recorded on the "Fill in
- * declaration" card, one row per quittance, newest quittance first, with a
- * search by contribuable or numéro de quittance.
+ * Historique des paiements: every payment the accountant recorded on a "Fill
+ * in declaration" card — of every tax: IPR, TVA, IBP, IBP-PE, ACOMPTE, SOLDE
+ * IBP-PE and IBP-MICRO — one row per payment slip (quittance, récépissé or
+ * attestation), newest slip first, with a filter by tax and a search.
  */
-const PAYMENT_HEADERS: { label: string; w: string }[] = [
-  { label: 'Date de la quittance', w: 'w-[11%]' },
-  { label: 'Numéro de la quittance', w: 'w-[11%]' },
-  { label: 'Contribuable', w: 'w-[20%]' },
+const PAYMENT_HEADERS: { label: string; w: string; right?: boolean }[] = [
+  { label: 'Impôt', w: 'w-[10%]' },
+  { label: 'Pièce de paiement', w: 'w-[12%]' },
+  { label: 'Date de la pièce', w: 'w-[9%]' },
+  { label: 'Contribuable', w: 'w-[17%]' },
   { label: 'Mode de paiement', w: 'w-[9%]' },
-  { label: 'Montant payé', w: 'w-[12%]' },
-  { label: 'Date', w: 'w-[9%]' },
-  { label: 'Qualité', w: 'w-[8%]' },
+  { label: 'Montant payé', w: 'w-[11%]', right: true },
+  { label: 'Enregistré le', w: 'w-[9%]' },
   { label: 'Enregistré par', w: 'w-[9%]' },
   // The receipt: on screen, on this computer's printer, or on the T6.
-  { label: 'Action', w: 'w-[11%]' },
+  { label: 'Action', w: 'w-[14%]', right: true },
 ];
 
 /**
+ * What a list of payments of ONE tax paid, per currency: the IPR in CDF and
+ * USD (never added together), every other tax in Congolese francs (FC).
+ * Amounts of different taxes are never added together either.
+ */
+function paidOfKind(kind: DgiPaymentKind, list: DgiPaymentRow[]): { lines: string[]; sansMontant: number } {
+  const ofKind = list.filter((r) => r.kind === kind);
+  let sansMontant = 0;
+  if (kind === 'ipr') {
+    let cdf = 0;
+    let usd = 0;
+    let seen = { cdf: false, usd: false };
+    for (const r of ofKind) {
+      const ms = (r.paidMontants || []).filter((m) => Number.isFinite(m.montant));
+      if (ms.length === 0) sansMontant += 1;
+      for (const m of ms) {
+        if (m.devise === 'CDF') {
+          cdf += m.montant;
+          seen.cdf = true;
+        } else {
+          usd += m.montant;
+          seen.usd = true;
+        }
+      }
+    }
+    const lines = [
+      ...(seen.cdf ? [formatMontant({ montant: Math.round(cdf * 100) / 100, devise: 'CDF' })] : []),
+      ...(seen.usd ? [formatMontant({ montant: Math.round(usd * 100) / 100, devise: 'USD' })] : []),
+    ];
+    return { lines, sansMontant };
+  }
+  let fc = 0;
+  let any = false;
+  for (const r of ofKind) {
+    if (typeof r.paidFigure === 'number' && Number.isFinite(r.paidFigure)) {
+      fc += r.paidFigure;
+      any = true;
+    } else sansMontant += 1;
+  }
+  return { lines: any ? [fcText(Math.round(fc * 100) / 100)] : [], sansMontant };
+}
+
+/**
  * The Historique des paiements subtab of the Accountant tab (the former
- * Payment History tab): every IPR payment recorded on the "Fill in
- * declaration" card, with its receipt.
+ * Payment History tab): every payment recorded on a "Fill in declaration"
+ * card, of every tax, with its receipt.
  */
 export const DgiPaymentHistoryView: React.FC = () => {
-  const [rows, setRows] = useState<DgiDeclaration[]>([]);
-  const [calculs, setCalculs] = useState<DgiCalculImpot[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
-
-  useEffect(() => subscribeToDgiCalculsImpot(setCalculs), []);
-  useEffect(
-    () =>
-      subscribeToDgiDeclarations(
-        (r) => {
-          setRows(r);
-          setLoading(false);
-        },
-        () => {
-          setLoadError('Impossible de charger les déclarations.');
-          setLoading(false);
-        },
-      ),
-    [],
-  );
-
+  const data = useDgiPaymentRows();
   return (
     <div className="space-y-8 font-sans">
       <PageHeader title="Payment History" />
-      <PaymentHistory rows={rows} calculs={calculs} loading={loading} loadError={loadError} />
+      <PaymentHistory data={data} />
     </div>
   );
 };
 
-const PaymentHistory: React.FC<{
-  rows: DgiDeclaration[];
-  calculs: DgiCalculImpot[];
-  loading: boolean;
-  loadError: string;
-}> = ({
-  rows,
-  calculs,
-  loading,
-  loadError,
-}) => {
+const PaymentHistory: React.FC<{ data: ReturnType<typeof useDgiPaymentRows> }> = ({ data }) => {
+  const { rows, loading, loadError, calculs, iprPaiements, tvaPaiements, ibpPaiements, pmePaiements, acomptePaiements, soldePaiements, microPaiements } = data;
+  const receiptData = { calculs, iprPaiements, tvaPaiements, ibpPaiements, pmePaiements, acomptePaiements, soldePaiements, microPaiements };
   const [query, setQuery] = useState('');
-  /** The payment whose receipt is open. */
-  const [receiptOf, setReceiptOf] = useState<DgiDeclaration | null>(null);
+  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
+  /** The receipt open on screen — of any tax's payment, with its QR code. */
+  const [receipt, setReceipt] = useState<DgiReceiptModel | null>(null);
+  const fold = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-  const sorted = useMemo(
+  /** Every recorded payment (filled in, confirmed or not), newest slip first. */
+  const payments = useMemo(
     () =>
-      [...rows].sort(
-        (a, b) =>
-          (b.dateQuittance || '').localeCompare(a.dateQuittance || '') || (b.createdAt || '').localeCompare(a.createdAt || ''),
-      ),
+      rows
+        .filter((r) => r.payment)
+        .sort(
+          (a, b) =>
+            (b.payment?.pieceDate || '').localeCompare(a.payment?.pieceDate || '') ||
+            (b.payment?.recordedAt || '').localeCompare(a.payment?.recordedAt || ''),
+        ),
     [rows],
   );
+  const ofKind = useMemo(
+    () => (kindFilter === 'all' ? payments : payments.filter((r) => r.kind === kindFilter)),
+    [payments, kindFilter],
+  );
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return sorted;
-    return sorted.filter((d) =>
-      [d.contribuableName, d.numeroQuittance, d.contribuableAdresse].join(' ').toLowerCase().includes(q),
-    );
-  }, [sorted, query]);
+    const words = fold(query.trim()).split(/\s+/).filter(Boolean);
+    if (words.length === 0) return ofKind;
+    return ofKind.filter((r) => {
+      const hay = fold(
+        [r.contribuableName, r.contribuableNif, r.adresse, r.payment?.piece, r.payment?.mode, r.objet, KIND_INFO[r.kind].code].join(' '),
+      );
+      return words.every((w) => hay.includes(w));
+    });
+  }, [ofKind, query]);
 
   /**
-   * Montant payé, all payments — each one the "Impôt total dû" of its tax
-   * declaration — per currency, never added together.
+   * Montant payé — tax by tax (and, for the IPR, currency by currency): the
+   * amounts of different taxes are never added together.
    */
-  const paid = useMemo(() => sumMontantsPayes(rows, calculs), [rows, calculs]);
-  const sansMontant = rows.filter((d) => montantsPayesOf(d, calculs).length === 0).length;
+  const paidByKind = useMemo(
+    () =>
+      (kindFilter === 'all' ? KINDS : [kindFilter])
+        .map((k) => ({ kind: k, ...paidOfKind(k, ofKind) }))
+        .filter((x) => x.lines.length > 0 || x.sansMontant > 0),
+    [ofKind, kindFilter],
+  );
+  const sansMontant = paidByKind.reduce((n, x) => n + x.sansMontant, 0);
   const paidValue =
-    paid.cdf > 0 && paid.usd > 0 ? (
-      <span className="flex flex-col gap-0.5">
-        <span>{formatMontant({ montant: paid.cdf, devise: 'CDF' })}</span>
-        <span>{formatMontant({ montant: paid.usd, devise: 'USD' })}</span>
+    paidByKind.length === 0 ? (
+      '—'
+    ) : kindFilter !== 'all' ? (
+      <span className="flex flex-col gap-0.5" data-no-i18n>
+        {paidByKind[0].lines.length === 0 ? '—' : paidByKind[0].lines.map((l) => <span key={l}>{l}</span>)}
       </span>
-    ) : paid.cdf > 0 ? (
-      formatMontant({ montant: paid.cdf, devise: 'CDF' })
     ) : (
-      formatMontant({ montant: paid.usd, devise: 'USD' })
+      <span className="flex flex-col gap-1 text-[15px]">
+        {paidByKind
+          .filter((x) => x.lines.length > 0)
+          .map((x) => (
+            <span key={x.kind} className="flex items-baseline justify-between gap-3">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-muted" data-no-i18n>
+                {KIND_INFO[x.kind].code}
+              </span>
+              <span className="text-right tabular-nums" data-no-i18n>
+                {x.lines.join(' · ')}
+              </span>
+            </span>
+          ))}
+      </span>
     );
+
+  const kindChips: { id: KindFilter; label: string; count: number }[] = [
+    { id: 'all', label: 'Tous les impôts', count: payments.length },
+    ...KINDS.map((k) => ({ id: k as KindFilter, label: KIND_INFO[k].code, count: payments.filter((r) => r.kind === k).length })),
+  ];
   const td = 'px-4 py-3 align-top text-xs text-ink';
 
   return (
@@ -826,9 +876,12 @@ const PaymentHistory: React.FC<{
         items={[
           {
             label: 'Paiements enregistrés',
-            value: loading ? '…' : rows.length.toLocaleString('fr-FR'),
+            value: loading ? '…' : ofKind.length.toLocaleString('fr-FR'),
             trendType: 'muted',
-            subline: 'Quittances enregistrées par le comptable',
+            subline:
+              kindFilter === 'all'
+                ? 'Quittances, récépissés et attestations enregistrés par le comptable'
+                : KIND_INFO[kindFilter].title,
             icon: <Receipt className="w-4 h-4 text-accent" />,
           },
           {
@@ -836,24 +889,46 @@ const PaymentHistory: React.FC<{
             value: loading ? '…' : paidValue,
             trend: sansMontant > 0 ? `${sansMontant} sans montant` : undefined,
             trendType: 'warn',
-            subline: 'Impôt total dû des déclarations payées, par devise',
+            subline: 'Par impôt — les montants de différents impôts ne sont jamais additionnés',
             icon: <Receipt className="w-4 h-4 text-accent" />,
           },
         ]}
       />
 
       <Panel title="Historique des paiements" padding="none">
-        <div className="px-6 py-4 border-b border-line">
+        <div className="px-6 py-4 border-b border-line flex flex-col gap-3">
           <div className="relative max-w-md">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
               aria-label="Rechercher un paiement"
               autoComplete="off"
               className="w-full h-10 pl-9 pr-3 text-sm rounded-[10px] border border-line bg-surface text-ink focus:border-accent focus:outline-none transition-premium"
             />
+          </div>
+          <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Impôt">
+            {kindChips.map((c) => {
+              const on = kindFilter === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  aria-pressed={on}
+                  title={c.id === 'all' ? undefined : KIND_INFO[c.id].title}
+                  onClick={() => setKindFilter(c.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] text-[12px] font-semibold border transition-premium cursor-pointer ${
+                    on ? 'bg-navy text-white border-navy' : 'bg-surface text-muted border-line hover:text-ink'
+                  }`}
+                  data-no-i18n={c.id === 'all' ? undefined : true}
+                >
+                  {c.label}
+                  <span className={`text-[11px] font-bold tabular-nums ${on ? 'text-white/75' : 'text-faint'}`}>{c.count}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
         <div className="overflow-x-auto scroll-x-visible">
@@ -864,7 +939,7 @@ const PaymentHistory: React.FC<{
                   <th
                     key={h.label}
                     scope="col"
-                    className={`${h.w} px-4 py-3.5 text-[11px] font-bold uppercase tracking-[0.06em] text-faint align-bottom ${h.label === 'Montant payé' || h.label === 'Action' ? 'text-right' : 'text-left'}`}
+                    className={`${h.w} px-4 py-3.5 text-[11px] font-bold uppercase tracking-[0.06em] text-faint align-bottom ${h.right ? 'text-right' : 'text-left'}`}
                   >
                     {h.label}
                   </th>
@@ -885,44 +960,85 @@ const PaymentHistory: React.FC<{
                   </td>
                 </tr>
               ) : (
-                shown.map((d) => (
-                  <tr key={d.id} className="hover:bg-surface2/30 transition-premium">
-                    <td className={`${td} font-mono tabular-nums whitespace-nowrap`} data-no-i18n>
-                      {frDay(d.dateQuittance)}
-                    </td>
-                    <td className={`${td} font-mono tabular-nums font-semibold break-words`}>{d.numeroQuittance || '—'}</td>
-                    <td className={td}>
-                      <div className="font-semibold break-words">{d.contribuableName || '—'}</div>
-                      <div className="text-[11px] text-muted mt-0.5 break-words">{d.contribuableAdresse || '—'}</div>
-                    </td>
-                    <td className={td}>{d.modePaiement || '—'}</td>
-                    <td className={`${td} text-right tabular-nums font-semibold whitespace-nowrap`}><Montants list={montantsPayesOf(d, calculs)} /></td>
-                    <td className={`${td} font-mono tabular-nums whitespace-nowrap`} data-no-i18n>
-                      {frDay(d.date)}
-                    </td>
-                    <td className={`${td} break-words`}>{d.qualite || '—'}</td>
-                    <td className={`${td} break-words`}>{d.createdByName || '—'}</td>
-                    <td className={`${td} text-right`}>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setReceiptOf(d)}
-                        icon={<Printer className="w-3.5 h-3.5" />}
-                        className="whitespace-nowrap"
-                      >
-                        View receipt
-                      </Button>
-                    </td>
-                  </tr>
-                ))
+                shown.map((r) => {
+                  const info = KIND_INFO[r.kind];
+                  const p = r.payment!;
+                  const rc = receiptOfRow(r, receiptData);
+                  return (
+                    <tr key={r.key} className="hover:bg-surface2/30 transition-premium">
+                      <td className={td}>
+                        <span
+                          className={`inline-block px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold uppercase tracking-wide ${info.badge}`}
+                          title={info.title}
+                          data-no-i18n
+                        >
+                          {info.code}
+                        </span>
+                        <div className="text-[11px] text-muted mt-1 leading-snug break-words">{r.objet}</div>
+                      </td>
+                      <td className={td}>
+                        {/* "Quittance n°" above its number, so the number never breaks. */}
+                        {(() => {
+                          const m = (p.piece || '').match(/^(.*?n°)\s*(.+)$/);
+                          return m ? (
+                            <>
+                              <div className="text-[11px] text-muted">{m[1]}</div>
+                              <div className="font-mono tabular-nums font-semibold break-all" data-no-i18n>
+                                {m[2]}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="font-mono tabular-nums font-semibold break-words">{p.piece || '—'}</span>
+                          );
+                        })()}
+                      </td>
+                      <td className={`${td} font-mono tabular-nums whitespace-nowrap`} data-no-i18n>
+                        {frDay(p.pieceDate)}
+                      </td>
+                      <td className={td}>
+                        <div className="font-semibold break-words" data-no-i18n>
+                          {r.contribuableName || '—'}
+                        </div>
+                        <div className="text-[11px] text-muted mt-0.5 break-words">{r.adresse || '—'}</div>
+                      </td>
+                      <td className={td}>{p.mode || '—'}</td>
+                      <td className={`${td} text-right tabular-nums font-semibold whitespace-nowrap`} data-no-i18n>
+                        {r.kind === 'ipr' ? (
+                          <Montants list={r.paidMontants || []} />
+                        ) : typeof r.paidFigure === 'number' && Number.isFinite(r.paidFigure) ? (
+                          fcText(r.paidFigure)
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className={`${td} font-mono tabular-nums whitespace-nowrap`} data-no-i18n>
+                        {frStamp(p.recordedAt)}
+                      </td>
+                      <td className={`${td} break-words`}>{p.recordedBy || '—'}</td>
+                      <td className="pl-2 pr-4 py-3 align-top text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => rc && setReceipt(rc)}
+                          disabled={!rc}
+                          title={rc ? undefined : 'Pièce sans numéro — aucun reçu à imprimer'}
+                          icon={<Printer className="w-3.5 h-3.5" />}
+                          className="whitespace-nowrap"
+                        >
+                          View receipt
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </Panel>
 
-      {/* Receipt of the payment — on screen, this computer, or the T6. */}
-      <DgiReceiptModal payment={receiptOf} calculs={calculs} onClose={() => setReceiptOf(null)} />
+      {/* Receipt of the payment — any tax, on screen, this computer, or the T6, with its QR code. */}
+      <DgiReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />
     </>
   );
 };
